@@ -1,0 +1,21 @@
+// 预加载脚本：只暴露受控的桌面能力给渲染进程。
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('desktop', {
+  isElectron: true,
+  appInfo: () => ipcRenderer.invoke('app:info'),
+  getSqlWasm: () => ipcRenderer.invoke('app:wasm'),
+  dbRead: () => ipcRenderer.invoke('db:read'),
+  dbWrite: (bytes) => ipcRenderer.invoke('db:write', bytes),
+  dbExport: (bytes) => ipcRenderer.invoke('db:export', bytes),
+  pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
+  pickFolders: () => ipcRenderer.invoke('dialog:pickFolders'),
+  pickDirectory: () => ipcRenderer.invoke('dialog:pickDirectory'),
+  statPaths: (paths) => ipcRenderer.invoke('fs:stat', paths),
+  openPath: (p) => ipcRenderer.invoke('shell:openPath', p),
+  showItemInFolder: (p) => ipcRenderer.invoke('shell:showItemInFolder', p),
+  openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
+  importLibraryFile: () => ipcRenderer.invoke('library:importFile'),
+  openLibraryFile: (relPath) => ipcRenderer.invoke('library:openFile', relPath),
+  showLibraryFile: (relPath) => ipcRenderer.invoke('library:showFile', relPath),
+});

@@ -1,0 +1,429 @@
+export interface Stage {
+  id: string;
+  name: string;
+  color: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface Project {
+  id: string;
+  code: string | null;
+  name: string;
+  client: string | null;
+  stage_id: string | null;
+  owner_id: string | null;
+  deal_status: 'negotiating' | 'won' | 'lost' | 'paused';
+  progress: number;
+  note: string | null;
+  parent_id: string | null;
+  pinned_at: string | null;
+  color: string | null;
+  address: string | null;
+  lng: number | null;
+  lat: number | null;
+  geometry: string | null;
+  extra: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface ProjectView extends Project {
+  stage_name?: string | null;
+  stage_color?: string | null;
+  owner_name?: string | null;
+  parent_name?: string | null;
+  child_count?: number;
+  open_todos?: number;
+  total_todos?: number;
+  member_count?: number;
+}
+
+export interface ProjectMemberView {
+  id: string;
+  project_id: string;
+  person_id: string;
+  role: string | null;
+  name: string;
+  phone: string | null;
+  email: string | null;
+}
+
+export interface Todo {
+  id: string;
+  project_id: string | null;
+  title: string;
+  note: string | null;
+  done: number;
+  done_at: string | null;
+  due_date: string | null;
+  assignee_id: string | null;
+  important: number;
+  start_date: string | null;
+  progress: number | null;
+  stage_id: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface TodoView extends Todo {
+  project_name?: string | null;
+  project_color?: string | null;
+  assignee_name?: string | null;
+  stage_name?: string | null;
+}
+
+export interface Topic {
+  id: string;
+  project_id: string;
+  parent_id: string | null;
+  name: string;
+  shared: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface FileRef {
+  id: string;
+  project_id: string;
+  topic_id: string | null;
+  path: string;
+  name: string;
+  is_dir: number;
+  size: number;
+  modified: number | null;
+  fingerprint: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface CanvasMeta {
+  colors: Record<string, string>;
+  notes: Record<string, string>;
+  positions: Record<string, { x: number; y: number }>;
+}
+
+export interface OutboxRow {
+  tbl: string;
+  row_id: string;
+  extra: string | null;
+  changed_at: string;
+}
+
+export interface StageStat {
+  stage_id: string | null;
+  name: string;
+  color: string;
+  count: number;
+}
+
+export interface QuickNote {
+  id: string;
+  content: string;
+  color: string | null;
+  pinned_at: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface VersionMember {
+  id: string;
+  group_id: string;
+  project_id: string;
+  path: string;
+  name: string;
+  size: number;
+  modified: number | null;
+  fingerprint: string | null;
+  status: 'draft' | 'final' | 'archived';
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface VersionGroup {
+  id: string;
+  project_id: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  members: VersionMember[];
+}
+
+export type SearchKind =
+  | 'project'
+  | 'topic'
+  | 'ref'
+  | 'todo'
+  | 'person'
+  | 'quickNote'
+  | 'canvasNote'
+  | 'contact'
+  | 'library'
+  | 'doc'
+  | 'link';
+
+export interface SearchHit {
+  key: string;
+  kind: SearchKind;
+  title: string;
+  subtitle?: string;
+  projectId?: string | null;
+  nodeKey?: string;
+  todoId?: string;
+  noteId?: string;
+  contactId?: string;
+  libraryId?: string;
+  docId?: string;
+  webLinkId?: string;
+}
+
+export interface SearchGroup {
+  label: string;
+  hits: SearchHit[];
+}
+
+// ---------------- 通讯录 ----------------
+
+export interface Organization {
+  id: string;
+  name: string;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface OrganizationView extends Organization {
+  contact_count: number;
+}
+
+export interface Contact {
+  id: string;
+  name: string;
+  org_id: string | null;
+  title: string | null;
+  phone: string | null;
+  tel: string | null;
+  email: string | null;
+  wechat: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface ContactView extends Contact {
+  org_name: string | null;
+}
+
+export interface ProjectContactView {
+  id: string;
+  project_id: string;
+  contact_id: string;
+  roles: string[];
+  note: string | null;
+  name: string;
+  org_name: string | null;
+  title: string | null;
+  phone: string | null;
+  email: string | null;
+  wechat: string | null;
+}
+
+// ---------------- 资料库 ----------------
+
+export interface LibraryItem {
+  id: string;
+  code: string | null;
+  title: string;
+  category: string;
+  status: 'current' | 'abolished' | 'replaced';
+  replaced_by: string | null;
+  issuer: string | null;
+  effective_date: string | null;
+  region: string | null;
+  tags: string;
+  note: string | null;
+  file_path: string | null;
+  file_name: string | null;
+  file_size: number | null;
+  fingerprint: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface LibraryItemView extends LibraryItem {
+  replaced_by_title?: string | null;
+  replaced_by_code?: string | null;
+  project_count?: number;
+  tags_arr: string[];
+}
+
+export interface ProjectLibraryView {
+  id: string; // project_library.id
+  project_id: string;
+  item_id: string;
+  note: string | null;
+  sort_order: number;
+  item_note: string | null;
+  code: string | null;
+  title: string;
+  category: string;
+  status: 'current' | 'abolished' | 'replaced';
+  replaced_by: string | null;
+  issuer: string | null;
+  effective_date: string | null;
+  region: string | null;
+  file_path: string | null;
+  file_name: string | null;
+  file_size: number | null;
+}
+
+// ---------------- 地图 ----------------
+
+export interface GeoJSONGeometry {
+  type: 'LineString' | 'MultiLineString' | 'Polygon' | 'MultiPolygon' | 'Point';
+  coordinates: unknown;
+}
+
+export interface MapMarker {
+  id: string;
+  lng: number;
+  lat: number;
+  title: string;
+  color: string;
+  subtitle?: string;
+}
+
+// ---------------- 项目自定义字段 ----------------
+
+export interface ProjectFieldDef {
+  id: string;
+  name: string;
+  kind: 'text' | 'number' | 'date' | 'select';
+  options?: string[];
+}
+
+// ---------------- 知识库 ----------------
+
+export interface KnowledgeDoc {
+  id: string;
+  parent_id: string | null;
+  title: string;
+  icon: string | null;
+  content: string | null;
+  content_text: string;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+// ---------------- 项目审查 ----------------
+
+export interface Review {
+  id: string;
+  project_id: string;
+  stage_id: string | null;
+  level: string;
+  status: 'pending' | 'passed' | 'conditional' | 'failed';
+  review_date: string | null;
+  location: string | null;
+  opinion: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface ReviewParticipantView {
+  id: string;
+  review_id: string;
+  kind: 'contact' | 'person';
+  target_id: string;
+  name: string;
+  org_name: string | null;
+  title: string | null;
+  roles: string[];
+  note: string | null;
+}
+
+export interface ReviewView extends Review {
+  stage_name?: string | null;
+  participants: ReviewParticipantView[];
+}
+
+// ---------------- 交付记录 ----------------
+
+export interface DeliveryItem {
+  id: string;
+  delivery_id: string;
+  project_id: string;
+  ref_id: string | null;
+  source_path: string;
+  name: string;
+  sent_name: string;
+  size: number | null;
+  modified: number | null;
+  fingerprint: string | null;
+  version: string | null;
+  sort_order: number;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export interface Delivery {
+  id: string;
+  project_id: string;
+  title: string;
+  delivered_at: string | null;
+  recipients: string[];
+  method: string;
+  target_path: string | null;
+  note: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  items: DeliveryItem[];
+}
+
+// ---------------- 画布网址引用 ----------------
+
+export interface WebLink {
+  id: string;
+  project_id: string;
+  topic_id: string | null;
+  url: string;
+  title: string;
+  note: string | null;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}

@@ -1,0 +1,376 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { App as AntApp, Button, ConfigProvider, Layout, Menu, Result, Segmented, Spin, Tooltip, theme as antdTheme } from 'antd';
+import zhCN from 'antd/locale/zh_CN';
+import {
+  BookOutlined,
+  CheckSquareOutlined,
+  CloudSyncOutlined,
+  ContactsOutlined,
+  DashboardOutlined,
+  DesktopOutlined,
+  EnvironmentOutlined,
+  FileTextOutlined,
+  MoonOutlined,
+  ProjectOutlined,
+  ReadOutlined,
+  SearchOutlined,
+  SunOutlined,
+  TeamOutlined,
+} from '@ant-design/icons';
+import { AppCtx, type AppContextValue, type ThemeMode } from './app-context';
+import { desktop, isElectron } from './desktop';
+import { openDatabase, persistNow } from './db/database';
+import { seedDemoExtrasIfNeeded, seedDemoExtrasV4IfNeeded, seedDemoIfNeeded } from './db/seed';
+import { getProject, listLocalState, setLocalState } from './db/repo';
+import type { AppInfo } from './env';
+import DashboardPage from './pages/DashboardPage';
+import ProjectsPage from './pages/ProjectsPage';
+import ProjectDetailPage from './pages/ProjectDetailPage';
+import TodosPage from './pages/TodosPage';
+import PeoplePage from './pages/PeoplePage';
+import SyncPage from './pages/SyncPage';
+import NotesPage from './pages/NotesPage';
+import LibraryPage from './pages/LibraryPage';
+import ContactsPage from './pages/ContactsPage';
+import MapPage from './pages/MapPage';
+import KnowledgePage from './pages/KnowledgePage';
+import ProjectFormModal from './components/ProjectFormModal';
+import CommandPalette from './components/CommandPalette';
+
+const { Sider, Content } = Layout;
+
+function useHashRoute() {
+  const [hash, setHash] = useState(() => window.location.hash.replace(/^#/, '') || '/');
+  useEffect(() => {
+    const onChange = () => setHash(window.location.hash.replace(/^#/, '') || '/');
+    window.addEventListener('hashchange', onChange);
+    return () => window.removeEventListener('hashchange', onChange);
+  }, []);
+  const navigate = useCallback((to: string) => {
+    const cur = window.location.hash.replace(/^#/, '') || '/';
+    if (cur === to) return;
+    window.location.hash = to;
+  }, []);
+  return { hash, navigate };
+}
+
+function getSystemDark(): boolean {
+  try {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  } catch {
+    return false;
+  }
+}
+
+export default function App() {
+  const { hash, navigate } = useHashRoute();
+  const [ready, setReady] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [rev, setRev] = useState(0);
+  const bump = useCallback(() => setRev((r) => r + 1), []);
+
+  // ---- 外观：浅色 / 深色 / 跟随系统（存入 local_state，只属于本机） ----
+  const [themeMode, setThemeModeState] = useState<ThemeMode>('light');
+  const [systemDark, setSystemDark] = useState<boolean>(getSystemDark);
+  const effectiveTheme: 'light' | 'dark' =
+    themeMode === 'system' ? (systemDark ? 'dark' : 'light') : themeMode;
+  const changeThemeMode = useCallback((mode: ThemeMode) => {
+    setThemeModeState(mode);
+    try {
+      setLocalState('ui_theme', mode);
+    } catch {
+      /* 数据库未就绪时忽略 */
+    }
+  }, []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = effectiveTheme;
+  }, [effectiveTheme]);
+  useEffect(() => {
+    let mq: MediaQueryList | null = null;
+    const onMq = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    try {
+      mq = window.matchMedia('(prefers-color-scheme: dark)');
+      mq.addEventListener('change', onMq);
+    } catch {
+      /* ignore */
+    }
+    return () => {
+      try {
+        mq?.removeEventListener('change', onMq);
+      } catch {
+        /* ignore */
+      }
+    };
+  }, []);
+
+  // ---- 全局搜索面板 ----
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const [projectModal, setProjectModal] = useState<{
+    open: boolean;
+    projectId?: string;
+    parentId?: string | null;
+  }>({ open: false });
+
+  const openNewProject = useCallback((parentId?: string | null) => {
+    setProjectModal({ open: true, parentId: parentId ?? null });
+  }, []);
+  const openEditProject = useCallback((projectId: string) => {
+    setProjectModal({ open: true, projectId });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await openDatabase();
+        seedDemoIfNeeded();
+        seedDemoExtrasIfNeeded();
+        seedDemoExtrasV4IfNeeded();
+        await persistNow();
+        const ai = await desktop.appInfo();
+        if (cancelled) return;
+        // 读取上次选择的外观模式
+        try {
+          const saved = listLocalState().find((r) => r.key === 'ui_theme')?.value;
+          if (saved === 'light' || saved === 'dark' || saved === 'system') setThemeModeState(saved);
+        } catch {
+          /* ignore */
+        }
+        setInfo(ai);
+        setReady(true);
+        setRev((r) => r + 1);
+      } catch (e) {
+        console.error(e);
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      }
+    })();
+    const onUnload = () => {
+      void persistNow();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') void persistNow();
+    };
+    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('pagehide', onUnload);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('pagehide', onUnload);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  // 路由解析
+  const [pathPart, queryPart] = hash.split('?');
+  const query = useMemo(() => new URLSearchParams(queryPart ?? ''), [queryPart]);
+  const projectsMatch = pathPart.match(/^\/projects\/([^/]+)$/);
+
+  let page: React.ReactNode;
+  let menuKey = 'dashboard';
+  let pageKey = pathPart;
+  if (pathPart === '/' || pathPart === '') {
+    page = <DashboardPage />;
+    menuKey = 'dashboard';
+  } else if (pathPart === '/projects') {
+    page = <ProjectsPage />;
+    menuKey = 'projects';
+  } else if (projectsMatch) {
+    const id = projectsMatch[1];
+    const tab = query.get('tab') ?? '';
+    const node = query.get('node') ?? '';
+    page = <ProjectDetailPage key={id} projectId={id} initialTab={tab || undefined} initialNodeKey={node || undefined} />;
+    menuKey = 'projects';
+    pageKey = `detail:${id}:${tab}:${node}`;
+  } else if (pathPart === '/todos') {
+    page = <TodosPage initialTodoId={query.get('todo') ?? undefined} />;
+    menuKey = 'todos';
+    pageKey = `todos:${query.get('todo') ?? ''}`;
+  } else if (pathPart === '/notes') {
+    page = <NotesPage initialNoteId={query.get('note') ?? undefined} />;
+    menuKey = 'notes';
+    pageKey = `notes:${query.get('note') ?? ''}`;
+  } else if (pathPart === '/knowledge') {
+    const doc = query.get('doc') ?? '';
+    page = <KnowledgePage initialDocId={doc || undefined} />;
+    menuKey = 'knowledge';
+    pageKey = `knowledge:${doc}`;
+  } else if (pathPart === '/library') {
+    const item = query.get('item') ?? '';
+    page = <LibraryPage initialItemId={item || undefined} />;
+    menuKey = 'library';
+    pageKey = `library:${item}`;
+  } else if (pathPart === '/contacts') {
+    page = <ContactsPage />;
+    menuKey = 'contacts';
+  } else if (pathPart === '/map') {
+    const project = query.get('project') ?? '';
+    page = <MapPage initialProjectId={project || undefined} />;
+    menuKey = 'map';
+    pageKey = `map:${project}`;
+  } else if (pathPart === '/people') {
+    page = <PeoplePage />;
+    menuKey = 'people';
+  } else if (pathPart === '/sync') {
+    page = <SyncPage />;
+    menuKey = 'sync';
+  } else {
+    page = <DashboardPage />;
+    menuKey = 'dashboard';
+  }
+
+  const editingProject = useMemo(
+    () => (projectModal.open && projectModal.projectId ? getProject(projectModal.projectId) ?? null : null),
+    [projectModal.open, projectModal.projectId, rev],
+  );
+
+  const ctxValue = useMemo<AppContextValue>(
+    () => ({
+      rev,
+      bump,
+      navigate,
+      info,
+      openNewProject,
+      openEditProject,
+      desktop,
+      isElectron,
+      themeMode,
+      theme: effectiveTheme,
+      setThemeMode: changeThemeMode,
+    }),
+    [rev, bump, navigate, info, openNewProject, openEditProject, themeMode, effectiveTheme, changeThemeMode],
+  );
+
+  const themeConfig = useMemo(
+    () => ({
+      algorithm: effectiveTheme === 'dark' ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
+      token: {
+        colorPrimary: '#2563eb',
+        borderRadius: 8,
+        fontFamily: `-apple-system, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', 'Noto Sans SC', sans-serif`,
+      },
+    }),
+    [effectiveTheme],
+  );
+
+  let body: React.ReactNode;
+  if (error) {
+    body = (
+      <div className="boot-screen">
+        <Result
+          status="error"
+          title="打开本地数据库失败"
+          subTitle={error}
+          extra={
+            <Button type="primary" onClick={() => window.location.reload()}>
+              重试
+            </Button>
+          }
+        />
+      </div>
+    );
+  } else if (!ready) {
+    body = (
+      <div className="boot-screen">
+        <Spin size="large" />
+        <div className="boot-text">正在打开本地数据库…</div>
+      </div>
+    );
+  } else {
+    const menuItems = [
+      { key: 'dashboard', icon: <DashboardOutlined />, label: '工作台' },
+      { key: 'projects', icon: <ProjectOutlined />, label: '项目' },
+      { key: 'todos', icon: <CheckSquareOutlined />, label: '待办' },
+      { key: 'notes', icon: <FileTextOutlined />, label: '随手记' },
+      { key: 'knowledge', icon: <ReadOutlined />, label: '知识库' },
+      { key: 'library', icon: <BookOutlined />, label: '资料库' },
+      { key: 'contacts', icon: <ContactsOutlined />, label: '通讯录' },
+      { key: 'people', icon: <TeamOutlined />, label: '人员' },
+      { key: 'map', icon: <EnvironmentOutlined />, label: '地图' },
+      { key: 'sync', icon: <CloudSyncOutlined />, label: '同步队列' },
+    ];
+    body = (
+      <Layout className="app-layout">
+        <Sider width={212} theme="light" className="app-sider">
+          <div className="app-brand" onClick={() => navigate('/')}>
+            <div className="app-brand-mark">项</div>
+            <div>
+              <div className="app-brand-name">项目管家</div>
+              <div className="app-brand-sub">PROJECT KEEPER</div>
+            </div>
+          </div>
+          <div className="app-search-wrap">
+            <button type="button" className="app-search-trigger" onClick={() => setPaletteOpen(true)}>
+              <SearchOutlined />
+              <span className="app-search-text">搜索资料 / 项目…</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+          </div>
+          <Menu
+            mode="inline"
+            selectedKeys={[menuKey]}
+            items={menuItems}
+            onClick={({ key }) => {
+              if (key === 'dashboard') navigate('/');
+              else navigate(`/${key}`);
+            }}
+            className="app-menu"
+          />
+          <div className="app-sider-foot">
+            <div className="app-theme-row">
+              <span>外观</span>
+              <Segmented
+                size="small"
+                value={themeMode}
+                onChange={(v) => changeThemeMode(v as ThemeMode)}
+                options={[
+                  { value: 'light', label: <Tooltip title="浅色模式"><SunOutlined /></Tooltip> },
+                  { value: 'dark', label: <Tooltip title="深色模式"><MoonOutlined /></Tooltip> },
+                  { value: 'system', label: <Tooltip title="跟随系统"><DesktopOutlined /></Tooltip> },
+                ]}
+              />
+            </div>
+            <div className="app-sider-version">
+              v{info?.version ?? '0.1.0'} · {isElectron ? '桌面版 · 本地 SQLite' : '浏览器预览'}
+            </div>
+          </div>
+        </Sider>
+        <Content className="app-content">
+          <div key={pageKey} className="page-wrap">
+            {page}
+          </div>
+        </Content>
+      </Layout>
+    );
+  }
+
+  return (
+    <ConfigProvider locale={zhCN} theme={themeConfig}>
+      <AntApp>
+        <AppCtx.Provider value={ctxValue}>
+          {body}
+          <ProjectFormModal
+            open={projectModal.open}
+            project={editingProject}
+            defaultParentId={projectModal.parentId ?? null}
+            onClose={() => setProjectModal({ open: false })}
+            onSaved={() => bump()}
+          />
+          <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+        </AppCtx.Provider>
+      </AntApp>
+    </ConfigProvider>
+  );
+}

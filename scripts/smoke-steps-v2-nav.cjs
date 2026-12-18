@@ -1,0 +1,12 @@
+// 冒烟：全局搜索命中 待办 / 随手记 并能跳转打开
+module.exports = [
+  { label: 'nav-open-palette', wait: 500, code: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })); 'sent'` },
+  { label: 'nav-type-todo', wait: 600, code: `(function(){ const i = document.querySelector('.cmdk input'); if (!i) return 'no-input'; const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set; s.call(i, '自动化冒烟待办'); i.dispatchEvent(new Event('input', { bubbles: true })); return 'typed'; })()` },
+  { label: 'nav-enter-todo', wait: 1800, code: `(function(){ const i = document.querySelector('.cmdk input'); if (!i) return 'no-input'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return 'enter'; })()` },
+  { label: 'nav-todo-page', wait: 500, code: `JSON.stringify({ hash: location.hash.slice(0, 60), hasModal: !!document.querySelector('.ant-modal'), modalTitle: (document.querySelector('.ant-modal-title') ? document.querySelector('.ant-modal-title').innerText : ''), titleHas: document.body.innerText.includes('自动化冒烟待办'), errors: window.__errors })` },
+  { label: 'nav-close-modal', wait: 400, code: `(function(){ const m = Array.from(document.querySelectorAll('.ant-modal')).find(x => x.offsetParent !== null); if (!m) return 'no-modal'; const b = Array.from(m.querySelectorAll('button')).find(x => x.innerText.replace(/\\s+/g, '') === '取消'); if (b) b.click(); return b ? 'closed' : 'no-cancel'; })()` },
+  { label: 'nav-open-palette2', wait: 500, code: `window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })); 'sent'` },
+  { label: 'nav-type-note', wait: 600, code: `(function(){ const i = document.querySelector('.cmdk input'); if (!i) return 'no-input'; const s = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set; s.call(i, 'UI 写入的随手记内容'); i.dispatchEvent(new Event('input', { bubbles: true })); return 'typed'; })()` },
+  { label: 'nav-enter-note', wait: 1800, code: `(function(){ const i = document.querySelector('.cmdk input'); if (!i) return 'no-input'; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); return 'enter'; })()` },
+  { label: 'nav-note-page', wait: 600, code: `JSON.stringify({ hash: location.hash.slice(0, 60), hasCard: document.querySelectorAll('.note-card').length, errors: window.__errors })` },
+];

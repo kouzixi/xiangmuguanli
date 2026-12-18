@@ -1,0 +1,491 @@
+import { useEffect, useMemo, useState } from 'react';
+import { App, Button, Empty, Input, Popconfirm, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import {
+  ApartmentOutlined,
+  DeleteOutlined,
+  FileAddOutlined,
+  FileOutlined,
+  FolderAddOutlined,
+  FolderOpenOutlined,
+  FolderOutlined,
+  LinkOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  SearchOutlined,
+} from '@ant-design/icons';
+import { useApp } from '../../app-context';
+import {
+  addVersionMember,
+  createVersionGroup,
+  deleteFileRef,
+  deleteVersionGroup,
+  getCanvasMeta,
+  listFileRefs,
+  listInheritedShared,
+  listTopics,
+  listVersionGroups,
+  removeVersionMember,
+  renameVersionGroup,
+  setVersionMemberStatus,
+} from '../../db/repo';
+import { addPickedRefs, applyRelink } from '../../db/fileOps';
+import type { FileRef, ProjectView, VersionGroup } from '../../types';
+import { formatBytes, formatDateTime } from '../../utils';
+import PromptDialog from '../../components/PromptDialog';
+
+interface Props {
+  project: ProjectView;
+}
+
+interface MatRow {
+  key: string;
+  ref: FileRef;
+  shared: boolean;
+  topicId: string | null;
+  topicLabel: string;
+  note: string;
+  nodeKey: string;
+}
+
+export default function MaterialsTab({ project }: Props) {
+  const { rev, bump, navigate, desktop, isElectron } = useApp();
+  const { message } = App.useApp();
+
+  const ownRefs = useMemo(() => listFileRefs(project.id), [project.id, rev]);
+  const topics = useMemo(() => listTopics(project.id), [project.id, rev]);
+  const inherited = useMemo(() => listInheritedShared(project.id), [project.id, rev]);
+  const meta = useMemo(() => getCanvasMeta(project.id), [project.id, rev]);
+  const groups = useMemo(() => listVersionGroups(project.id), [project.id, rev]);
+
+  const [q, setQ] = useState('');
+  const [topicF, setTopicF] = useState<string>('all');
+  const [existsMap, setExistsMap] = useState<Record<string, boolean>>({});
+  const [checkTick, setCheckTick] = useState(0);
+
+  // 自动检查本项目文件是否还在原路径（Electron 下可用）
+  useEffect(() => {
+    let alive = true;
+    if (!desktop.isElectron || ownRefs.length === 0) {
+      setExistsMap({});
+      return;
+    }
+    desktop
+      .statPaths(ownRefs.map((r) => r.path))
+      .then((res) => {
+        if (!alive) return;
+        const m: Record<string, boolean> = {};
+        ownRefs.forEach((r, i) => {
+          m[r.id] = !!res[i]?.exists;
+        });
+        setExistsMap(m);
+      })
+      .catch(() => {
+        /* 忽略检查失败 */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [ownRefs, checkTick, desktop]);
+
+  const rows = useMemo<MatRow[]>(() => {
+    const topicMap = new Map(topics.map((t) => [t.id, t] as const));
+    const own: MatRow[] = ownRefs.map((r) => ({
+      key: `own:${r.id}`,
+      ref: r,
+      shared: false,
+      topicId: r.topic_id ?? null,
+      topicLabel: r.topic_id ? topicMap.get(r.topic_id)?.name ?? '未知主题' : '收集箱（未分类）',
+      note: meta.notes[`ref:${r.id}`] ?? '',
+      nodeKey: `ref:${r.id}`,
+    }));
+    const inhTopicMap = new Map(inherited.topics.map((t) => [t.id, t] as const));
+    const inh: MatRow[] = inherited.refs.map((r) => ({
+      key: `shared:${r.id}`,
+      ref: r,
+      shared: true,
+      topicId: r.topic_id ?? null,
+      topicLabel: `${r.topic_id ? inhTopicMap.get(r.topic_id)?.name ?? '公共主题' : '公共资料'} · 主体在主项目`,
+      note: meta.notes[`shared:ref:${r.id}`] ?? '',
+      nodeKey: `shared:ref:${r.id}`,
+    }));
+    return [...own, ...inh];
+  }, [ownRefs, inherited, meta, topics]);
+
+  const filtered = useMemo<MatRow[]>(() => {
+    const s = q.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (topicF === '__inbox' && (r.shared || r.topicId !== null)) return false;
+      if (topicF === '__shared' && !r.shared) return false;
+      if (topicF.startsWith('topic:') && (r.shared || r.topicId !== topicF.slice('topic:'.length))) {
+        return false;
+      }
+      if (!s) return true;
+      return (
+        r.ref.name.toLowerCase().includes(s) ||
+        r.ref.path.toLowerCase().includes(s) ||
+        r.topicLabel.toLowerCase().includes(s) ||
+        r.note.toLowerCase().includes(s)
+      );
+    });
+  }, [rows, q, topicF]);
+
+  // ---------------- 文件操作 ----------------
+  const openFile = async (p: string) => {
+    if (!desktop.isElectron) {
+      message.info('浏览器预览模式不支持打开本地文件');
+      return;
+    }
+    const r = await desktop.openPath(p);
+    if (!r.ok) message.warning('无法打开：' + (r.error ?? '路径不存在'));
+  };
+
+  const addFiles = async (kind: 'files' | 'folders') => {
+    if (!desktop.isElectron) {
+      message.info('浏览器预览模式无法打开系统文件对话框，请在画布的属性面板中手动添加文件引用');
+      return;
+    }
+    const topicId = topicF.startsWith('topic:') ? topicF.slice('topic:'.length) : null;
+    const picked = kind === 'folders' ? await desktop.pickFolders() : await desktop.pickFiles();
+    if (!picked.length) return;
+    const res = addPickedRefs(project.id, topicId, picked);
+    if (res.added) {
+      message.success(`已关联 ${res.added} 项${res.skipped ? `（跳过重复 ${res.skipped} 项）` : ''}`);
+    } else {
+      message.info('所选文件都已关联在本项目中');
+    }
+    bump();
+  };
+
+  const relink = async (ref: FileRef) => {
+    if (!desktop.isElectron) {
+      message.info('浏览器预览模式不支持重新关联本地文件');
+      return;
+    }
+    const picked = await desktop.pickFiles();
+    if (!picked.length) return;
+    applyRelink(ref, picked[0]);
+    message.success('已重新关联到：' + picked[0].path);
+    bump();
+  };
+
+  const goCanvasNode = (row: MatRow) => {
+    navigate(`/projects/${project.id}?tab=canvas&node=${encodeURIComponent(row.nodeKey)}`);
+  };
+
+  const columns: ColumnsType<MatRow> = [
+    {
+      title: '资料名称',
+      width: 260,
+      render: (_, row) => (
+        <div className="mat-name-cell">
+          <span className="mat-icon">{row.ref.is_dir ? <FolderOutlined /> : <FileOutlined />}</span>
+          <div className="mat-name-text">
+            <div className="mat-name">
+              {row.ref.name}
+              {row.shared ? (
+                <Tag color="orange" className="ml6">
+                  公共
+                </Tag>
+              ) : null}
+            </div>
+            {row.note ? <div className="mat-sub">备注：{row.note}</div> : null}
+            {row.shared ? <div className="mat-sub">继承自主项目的公共资料</div> : null}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: '所属主题',
+      width: 150,
+      render: (_, row) => (
+        <Tag color={row.shared ? 'orange' : row.topicLabel.startsWith('收集箱') ? 'default' : 'blue'}>
+          {row.topicLabel}
+        </Tag>
+      ),
+    },
+    {
+      title: '本机路径',
+      render: (_, row) => (
+        <Typography.Text className="mat-path" ellipsis={{ tooltip: row.ref.path }} copyable={{ text: row.ref.path }}>
+          {row.ref.path}
+        </Typography.Text>
+      ),
+    },
+    {
+      title: '大小',
+      width: 84,
+      render: (_, row) => (row.ref.is_dir ? '—' : formatBytes(row.ref.size)),
+    },
+    {
+      title: '修改时间',
+      width: 142,
+      render: (_, row) =>
+        row.ref.modified ? formatDateTime(new Date(row.ref.modified).toISOString()) : '—',
+    },
+    {
+      title: '状态',
+      width: 84,
+      render: (_, row) => {
+        if (row.shared) return <Tag>公共</Tag>;
+        const e = existsMap[row.ref.id];
+        if (e === undefined) return <Tag>未检查</Tag>;
+        return e ? <Tag color="green">存在</Tag> : <Tag color="red">已丢失</Tag>;
+      },
+    },
+    {
+      title: '操作',
+      width: 172,
+      render: (_, row) => (
+        <Space size={0}>
+          <Tooltip title="打开文件">
+            <Button type="text" size="small" icon={<FolderOpenOutlined />} onClick={() => void openFile(row.ref.path)} />
+          </Tooltip>
+          <Tooltip title="在画布中定位">
+            <Button type="text" size="small" icon={<ApartmentOutlined />} onClick={() => goCanvasNode(row)} />
+          </Tooltip>
+          {!row.shared && (
+            <>
+              <Tooltip title="重新关联文件位置（文件被移动或改名后）">
+                <Button type="text" size="small" icon={<LinkOutlined />} onClick={() => void relink(row.ref)} />
+              </Tooltip>
+              <Popconfirm
+                title="移除引用？"
+                description="只从项目里移除引用，电脑上的文件不会被删除。"
+                okText="移除"
+                cancelText="取消"
+                onConfirm={() => {
+                  deleteFileRef(row.ref.id);
+                  bump();
+                  message.success('引用已移除');
+                }}
+              >
+                <Tooltip title="移除引用">
+                  <Button type="text" size="small" danger icon={<DeleteOutlined />} />
+                </Tooltip>
+              </Popconfirm>
+            </>
+          )}
+        </Space>
+      ),
+    },
+  ];
+
+  // ---------------- 版本组 ----------------
+  const [vgPrompt, setVgPrompt] = useState<{
+    open: boolean;
+    mode: 'new' | 'rename';
+    groupId?: string;
+    defaultValue: string;
+  }>({ open: false, mode: 'new', defaultValue: '' });
+
+  const onVgPromptOk = (name: string) => {
+    if (vgPrompt.mode === 'new') {
+      createVersionGroup(project.id, name);
+    } else if (vgPrompt.groupId) {
+      renameVersionGroup(vgPrompt.groupId, name);
+    }
+    setVgPrompt((p) => ({ ...p, open: false }));
+    bump();
+  };
+
+  const renderGroup = (g: VersionGroup) => {
+    const finalMember = g.members.find((m) => m.status === 'final');
+    const available = ownRefs.filter((r) => !g.members.some((m) => m.path === r.path));
+    return (
+      <div className="vg-card" key={g.id}>
+        <div className="vg-head">
+          <div className="vg-title">
+            <Tag color="purple">版本组</Tag>
+            <b>{g.name}</b>
+            <span className="vg-sub">
+              {g.members.length} 个版本{finalMember ? ` · 定稿：${finalMember.name}` : ''}
+            </span>
+          </div>
+          <Space size={4}>
+            <Button size="small" onClick={() => setVgPrompt({ open: true, mode: 'rename', groupId: g.id, defaultValue: g.name })}>
+              重命名
+            </Button>
+            <Popconfirm
+              title="删除这个版本组？"
+              description="只删除版本关系，不删除电脑上的文件。"
+              okText="删除"
+              cancelText="取消"
+              onConfirm={() => {
+                deleteVersionGroup(g.id);
+                bump();
+                message.success('版本组已删除');
+              }}
+            >
+              <Button size="small" danger>
+                删除
+              </Button>
+            </Popconfirm>
+          </Space>
+        </div>
+        {g.members.length === 0 ? (
+          <div className="vg-empty">还没有版本文件，从下方把文件引用加入这个版本组。</div>
+        ) : (
+          <div className="vg-members">
+            {g.members.map((m) => (
+              <div key={m.id} className="vg-row">
+                <span className="vg-name" title={m.path}>
+                  {m.name}
+                </span>
+                <span className="vg-meta">
+                  {formatBytes(m.size)} · {m.modified ? formatDateTime(new Date(m.modified).toISOString()) : '—'}
+                </span>
+                <Select
+                  size="small"
+                  style={{ width: 88 }}
+                  value={m.status}
+                  onChange={(v) => {
+                    setVersionMemberStatus(m.id, v as 'draft' | 'final' | 'archived');
+                    bump();
+                    message.success(v === 'final' ? `已把「${m.name}」设为定稿` : '版本状态已更新');
+                  }}
+                  options={[
+                    { value: 'draft', label: '草稿' },
+                    { value: 'final', label: '定稿' },
+                    { value: 'archived', label: '归档' },
+                  ]}
+                />
+                <Tooltip title="打开文件">
+                  <button type="button" className="icon-btn" onClick={() => void openFile(m.path)}>
+                    <FolderOpenOutlined />
+                  </button>
+                </Tooltip>
+                <Popconfirm
+                  title="从版本组移除这个文件？"
+                  okText="移除"
+                  cancelText="取消"
+                  onConfirm={() => {
+                    removeVersionMember(m.id);
+                    bump();
+                  }}
+                >
+                  <button type="button" className="icon-btn icon-danger">
+                    <DeleteOutlined />
+                  </button>
+                </Popconfirm>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="vg-add">
+          <Select
+            size="small"
+            showSearch
+            optionFilterProp="label"
+            placeholder="从本项目的文件引用中选择加入版本…"
+            style={{ width: 320 }}
+            value={undefined}
+            onChange={(refId: string) => {
+              const ref = ownRefs.find((r) => r.id === refId);
+              if (!ref) return;
+              const memberId = addVersionMember(g.id, project.id, {
+                path: ref.path,
+                name: ref.name,
+                size: ref.size,
+                modified: ref.modified,
+                fingerprint: ref.fingerprint,
+              });
+              if (!memberId) message.info('该文件已在这个版本组中');
+              bump();
+            }}
+            options={available.map((r) => ({ value: r.id, label: r.name }))}
+            notFoundContent="没有可添加的文件引用"
+          />
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="tab-scroll">
+      <div className="mat-toolbar">
+        <Input
+          allowClear
+          prefix={<SearchOutlined />}
+          placeholder="搜索资料名称 / 路径 / 主题 / 备注"
+          style={{ width: 300 }}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <Select
+          style={{ width: 190 }}
+          value={topicF}
+          onChange={(v) => setTopicF(v)}
+          options={[
+            { value: 'all', label: '全部资料' },
+            { value: '__inbox', label: '收集箱（未分类）' },
+            ...topics.map((t) => ({ value: `topic:${t.id}`, label: t.name })),
+            ...(inherited.refs.length ? [{ value: '__shared', label: '公共资料（继承自主项目）' }] : []),
+          ]}
+        />
+        <Button icon={<FileAddOutlined />} onClick={() => void addFiles('files')}>
+          添加文件
+        </Button>
+        <Button icon={<FolderAddOutlined />} onClick={() => void addFiles('folders')}>
+          添加文件夹
+        </Button>
+        {isElectron && (
+          <Button icon={<ReloadOutlined />} onClick={() => setCheckTick((t) => t + 1)}>
+            检查文件状态
+          </Button>
+        )}
+        <span className="mat-count">
+          共 {rows.length} 条{filtered.length !== rows.length ? `，显示 ${filtered.length} 条` : ''}
+        </span>
+      </div>
+
+      {rows.length === 0 ? (
+        <div className="empty-wrap">
+          <Empty description="这个项目还没有关联任何文件资料">
+            <Button type="primary" icon={<FileAddOutlined />} onClick={() => void addFiles('files')}>
+              添加文件
+            </Button>
+          </Empty>
+        </div>
+      ) : (
+        <Table<MatRow>
+          rowKey="key"
+          size="small"
+          columns={columns}
+          dataSource={filtered}
+          pagination={{ pageSize: 15, hideOnSinglePage: true, showTotal: (n) => `共 ${n} 条` }}
+          locale={{ emptyText: '没有匹配的资料' }}
+          scroll={{ x: 1020 }}
+        />
+      )}
+
+      <div className="vg-section">
+        <div className="vg-section-head">
+          <div>
+            <h3>版本组</h3>
+            <span className="section-caption-inline">
+              同一份文档的多个文件（v1、修改稿、最终版…）归为一组，标出「定稿」，每组最多一个定稿
+            </span>
+          </div>
+          <Button icon={<PlusOutlined />} onClick={() => setVgPrompt({ open: true, mode: 'new', defaultValue: '' })}>
+            新建版本组
+          </Button>
+        </div>
+        {groups.length === 0 ? (
+          <div className="vg-empty-line">还没有版本组。把同一定稿的不同版本归到一组，方便分辨哪个是定稿。</div>
+        ) : (
+          <div className="vg-list">{groups.map(renderGroup)}</div>
+        )}
+      </div>
+
+      <PromptDialog
+        open={vgPrompt.open}
+        title={vgPrompt.mode === 'new' ? '新建版本组' : '重命名版本组'}
+        defaultValue={vgPrompt.defaultValue}
+        placeholder="例如：总平面图、可研报告"
+        onCancel={() => setVgPrompt((p) => ({ ...p, open: false }))}
+        onOk={onVgPromptOk}
+      />
+    </div>
+  );
+}

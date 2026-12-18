@@ -1,0 +1,81 @@
+{
+  "name": "xiangmuguanli",
+  "productName": "项目管家",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "工程咨询行业项目管理工具：项目 / 画布 / 资料管理 / 全局搜索 / 地图 / 资料库 / 通讯录 / 知识库 / 审查 / 交付 / 待办",
+  "author": "ProjectKeeper",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:web": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "start": "electron .",
+    "pack": "npm run build && electron-builder --win --dir",
+    "dist": "npm run build && electron-builder --win nsis --x64"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^5.6.1",
+    "@xyflow/react": "^12.4.4",
+    "antd": "^5.24.2",
+    "leaflet": "^1.9.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "sql.js": "^1.13.0"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.23",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@types/sql.js": "^1.4.9",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^35.0.0",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  },
+  "build": {
+    "appId": "com.projectkeeper.desktop",
+    "productName": "项目管家",
+    "copyright": "Copyright © 2026 ProjectKeeper",
+    "asar": true,
+    "directories": {
+      "output": "../anzhuangwenj",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "electronDownload": {
+      "mirror": "https://npmmirror.com/mirrors/electron/"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "项目管家",
+      "uninstallDisplayName": "项目管家",
+      "artifactName": "项目管家-Setup-${version}.exe"
+    }
+  },
+  "allowScripts": {
+    "electron@35.7.5": true,
+    "esbuild@0.25.12": true
+  }
+}
