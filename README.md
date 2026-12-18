@@ -3,7 +3,7 @@
 面向**工程咨询 / 规划设计行业**的项目管理桌面工具（对标 `F:\a\案序\projecthub.exe` 案序 2.3.1）。
 
 不复刻它的界面，而是复用其最值得借鉴的架构思想：**统一数据模型 + 全局软删除 + SQLite 触发器自动登记同步出站队列**，
-并在最小闭环（项目 / 阶段 / 画布 / 待办）之上，补齐**项目资料管理、全局搜索、版本组、随手记、浅色 / 深色外观、天地图项目地图、资料库、通讯录**。
+并在最小闭环（项目 / 阶段 / 画布 / 待办）之上，补齐**项目资料管理、全局搜索、版本组、随手记、浅色 / 深色外观、天地图项目地图、资料库、通讯录、知识库、项目审查、交付记录、任务升级、自定义字段、画布网址引用**，并支持打包为 Windows 安装包。
 
 ---
 
@@ -21,7 +21,10 @@ npm run dev          # 开发模式：Vite dev server + Electron 桌面窗口
 npm run build        # 类型检查 + 打包前端到 dist/
 npm start            # 以生产构建方式启动 Electron（先 build）
 npm run dev:web      # 纯浏览器预览（数据存 localStorage，无需 Electron）
+npm run dist         # 打包 Windows 安装包（electron-builder NSIS，输出到 ../anzhuangwenj）
 ```
+
+安装包：`F:\a\案序\anzhuangwenj\项目管家-Setup-1.0.0.exe`（92 MB，双击安装，可选择安装目录、创建桌面与开始菜单快捷方式；同目录 `win-unpacked/` 为免安装版）。
 
 > 原产品用 Tauri 2（Rust）。本机没有 Rust / MSVC 工具链，所以桌面壳改用 **Electron**（同为桌面应用、Node 生态、零编译依赖），
 > 前端与数据层（React + Vite + SQLite）保持不变，后续若要换回 Tauri，业务代码几乎不用动。
@@ -32,7 +35,7 @@ npm run dev:web      # 纯浏览器预览（数据存 localStorage，无需 Elec
 %APPDATA%\项目管家\data\projectkeeper.sqlite
 ```
 
-首次启动自动建库、执行全部迁移（当前 schema v3）并写入一份**示例数据**（2 个示例项目、7 个画布主题、6 条待办、3 位人员、3 条资料库条目、2 个单位、3 位外部联系人、示例项目位置与几何），可直接使用。
+首次启动自动建库、执行全部迁移（当前 schema v4）并写入一份**示例数据**（2 个示例项目、7 个画布主题、6 条待办（含 1 条带进度的任务）、3 位人员、3 条资料库条目、2 个单位、3 位外部联系人、示例项目位置与几何、2 篇知识库文档、1 条专家评审会、2 个自定义字段、1 条画布网址），可直接使用。
 
 ---
 
@@ -42,7 +45,7 @@ npm run dev:web      # 纯浏览器预览（数据存 localStorage，无需 Elec
 - Electron 桌面壳：单实例锁、系统文件对话框、原子写库、导出备份
 - React 18 + TypeScript + Vite + Ant Design 5 界面
 - SQLite（sql.js / WASM）运行在渲染进程，写入防抖 25ms 落盘 + 关闭 / 隐藏时强制刷盘
-- **迁移机制**：`PRAGMA user_version` + `MIGRATIONS[]`（v1 建表 + 26 个触发器；v2 随手记表 + 2 个触发器；v3 项目位置 / 通讯录 / 资料库 + 10 个触发器，共 38 个）
+- **迁移机制**：`PRAGMA user_version` + `MIGRATIONS[]`（v1 建表 + 26 个触发器；v2 随手记 + 2；v3 项目位置 / 通讯录 / 资料库 + 10；v4 任务 / 自定义字段 / 知识库 / 审查 / 交付 / 网址 + 12，共 50 个）
 - 全局**软删除**（`deleted_at`）
 - **同步层**：`sync_outbox` + `sync_incoming` + `local_state`；「同步队列（预留）」页实时查看队列、按表统计、模拟上传清空、导出数据库备份
 
@@ -103,6 +106,32 @@ npm run dev:web      # 纯浏览器预览（数据存 localStorage，无需 Elec
   - 行内显示角色标签，可编辑角色 / 备注、移除关联
 - 全局搜索（Ctrl+K）新增「通讯录」分组
 
+### 知识库（v4）
+- 新菜单 **知识库**：可嵌套文档（左侧文档树 + 搜索标题 / 正文），右上角新建顶层文档、文档行悬停 `+` 新建子文档
+- 右侧 Markdown 编辑器：标题、粗体、斜体、列表、引用、行内代码、代码块、链接工具栏；支持「编辑 / 分栏 / 预览」三种视图；`Ctrl+S` 保存；失焦/保存后缓存纯文本用于搜索
+- 链接在预览中点击会用系统浏览器打开（只允许 http/https）；删除文档会一并软删除子文档
+- 全文进入全局搜索（Ctrl+K 命中后跳到 `/knowledge?doc=<id>` 自动打开）
+
+### 项目审查（v4）
+- 项目详情 **「审查」Tab**：局审 / 部审 / 发改委审查 / 县审 / 市审 / 专家评审会等记录（级别、所属阶段、状态 待审/通过/修改后通过/未通过、会议日期、地点、审查意见）
+- 每次审查记录**参会人员**：可从通讯录（外部专家 / 业主代表）或本单位人员选择，支持多个角色（专家组长 / 评审专家 / 业主代表 / 汇报人…）与备注，可编辑角色或移除
+
+### 交付记录（v4）
+- 项目详情 **「交付」Tab**：记录交付名称、日期、交付方式（电子 / 纸质 / 现场拷贝 / 网盘邮件 / 其他）、交付对象（多个）、备注
+- 从项目文件引用中选择本次交付包含的文件，记录文件大小 / 修改时间 / 指纹快照（之后文件改动能对比）；可继续添加或移除交付文件
+
+### 任务升级（v4）
+- 待办可升级为**任务**：在待办编辑框填写「开始日期 / 进度（0-100）/ 所属阶段」即成为任务（进度留空 = 普通待办）
+- 待办列表（全部待办 / 项目待办）显示「任务」标签、进度条、阶段与开始日期；示例数据中有一条「完成用地布局初稿」任务
+
+### 自定义字段（v4）
+- 项目详情「概览」新增**项目自定义字段**：字段定义支持 文本 / 数字 / 日期 / 下拉选择，可在「管理字段」里增删改（定义存 `app_settings.projectFields` 参与同步）
+- 每个项目的字段值保存在 `projects.extra`（JSON）；概览里直接编辑，失焦 / 变更即保存；全局搜索会匹配自定义字段值
+
+### 画布网址引用（v4）
+- 画布新增「添加网址」：网址节点（标题可空，自动补 `https://`），可加入选中主题或收集箱，与文件引用同样的树形布局
+- 节点属性面板：编辑网址 / 标题、切换所属主题、颜色、备注；「打开网址」用系统浏览器打开；支持大纲搜索 / 全局搜索定位
+
 ### 外观与随手记
 - **浅色 / 深色 / 跟随系统**三档切换（侧边栏底部），持久化在 `local_state.ui_theme`（只属于本机、不参与同步）；深色下 Ant Design 组件、React Flow 画布、自定义面板 / 卡片全部适配 CSS 变量
 - **随手记**：便签卡片、置顶、着色、搜索、新建 / 编辑（失焦保存）/ 删除；内容进入全局搜索
@@ -134,12 +163,16 @@ deleted_at  TEXT               -- NULL = 有效；有值 = 已软删除
 | 随手记 | `quick_notes`（v2） |
 | 通讯录（v3） | `organizations`、`contacts`、`project_contacts` |
 | 资料库（v3） | `library_items`、`project_library` |
-| 设置 | `app_settings`（含 `tiandituKey`） |
+| 知识库（v4） | `knowledge_docs` |
+| 审查（v4） | `project_reviews`、`review_participants` |
+| 交付（v4） | `deliveries`、`delivery_items` |
+| 网址引用（v4） | `web_links` |
+| 设置 | `app_settings`（含 `tiandituKey`、`projectFields` 等） |
 | 同步 | `local_state`、`sync_outbox`、`sync_incoming` |
 
 ### 3. 触发器自动登记 outbox
 
-每张可同步表（19 张，共 38 个触发器）都有 `sync_<表>_ai`（AFTER INSERT）与 `sync_<表>_au`（AFTER UPDATE）：
+每张可同步表（25 张，共 50 个触发器）都有 `sync_<表>_ai`（AFTER INSERT）与 `sync_<表>_au`（AFTER UPDATE）：
 
 ```sql
 CREATE TRIGGER sync_todos_ai AFTER INSERT ON todos
@@ -177,9 +210,10 @@ END;
   共享资料继承、主题外观（浅 / 深 / 跟随系统）、**天地图项目地图（选点 / 画线 / 画面 + 天地图 Key 设置）**、
   **资料库（含复制文件到 library/ 文件夹 + 项目依据）**、**通讯录（单位 / 外部联系人 / 项目联系人）**、
   画布 / 表格 / 属性面板的完整交互闭环。
-- **尚未落地（后续）**：知识库富文本与版本历史、项目审查（局审 / 部审 / 专家评审会）、交付记录、项目自定义字段、
-  任务升级（进度 / 优先级 / 提醒 / 多人负责）、画布卡片 / 联系线 / 网址引用、时间轴依赖、资料库自定义类型 / 地理范围 / 封面、
-  **智能体（MCP，本次未做）**、云端账号同步（需要服务端 `https://api.anxuapp.com` 对应接口）。
+- **v4 已模仿落地**：知识库（Markdown 文档 / 嵌套 / 预览 / 搜索）、项目审查（含参会人员与角色）、交付记录（含文件快照）、
+  任务升级（开始日期 / 进度 / 阶段）、项目自定义字段、画布网址引用。
+- **尚未落地（后续）**：知识库版本历史 / 附件 / 封面、画布卡片与联系线（思路）、时间轴依赖、资料库自定义类型 / 地理范围、
+  待办提醒 / 多人负责人 / 优先级、项目成员角色、**智能体（MCP，未做）**、云端账号同步（需要服务端 `https://api.anxuapp.com` 对应接口）。
 
 ---
 
@@ -212,9 +246,9 @@ xiangmuguanli/
 │   └── pages/
 │       ├── DashboardPage.tsx / ProjectsPage.tsx / ProjectDetailPage.tsx
 │       ├── TodosPage.tsx / PeoplePage.tsx / SyncPage.tsx / NotesPage.tsx
-│       ├── MapPage.tsx / LibraryPage.tsx / ContactsPage.tsx
-│       └── project/ OverviewTab / MaterialsTab / LibraryRefsTab / TodosTab / MembersTab / ContactsTab / SubprojectsTab
-│   └── utils/ (map.ts 等)
+│       ├── MapPage.tsx / LibraryPage.tsx / ContactsPage.tsx / KnowledgePage.tsx
+│       └── project/ OverviewTab / MaterialsTab / LibraryRefsTab / ReviewsTab / DeliveriesTab / TodosTab / MembersTab / ContactsTab / SubprojectsTab
+│   └── utils/ (map.ts、markdown.tsx 等)
 └── dist/                 # 前端构建产物（npm run build 生成）
 ```
 
@@ -247,6 +281,9 @@ SMOKE_TEST=1 SMOKE_STEPS=scripts/smoke-steps-theme-verify.cjs npx electron .
 
 # 7) v3：地图（天地图瓦片加载 / 选点 / 保存）+ 资料库 + 通讯录 + 项目依据 / 项目联系人
 SMOKE_TEST=1 SMOKE_STEPS=scripts/smoke-steps-v3.cjs npx electron .
+
+# 8) v4：知识库 + 审查 + 交付 + 任务升级 + 自定义字段 + 画布网址引用
+SMOKE_TEST=1 SMOKE_STEPS=scripts/smoke-steps-v4.cjs npx electron .
 ```
 
 > 冒烟脚本会往数据库里写测试数据；跑完后删掉 `%APPDATA%\项目管家\data\projectkeeper.sqlite` 即可回到全新示例数据。
@@ -264,6 +301,9 @@ SMOKE_TEST=1 SMOKE_STEPS=scripts/smoke-steps-v3.cjs npx electron .
 - 资料库：搜索过滤（1 条命中）、添加资料弹窗、条目 CRUD + 被替代关系 + 项目引用计数
 - 通讯录：单位面板 / 联系人表 / 按单位筛选；项目联系人 Tab 显示角色；项目依据 Tab 显示条目与引用说明
 - 全局搜索：资料库条目命中 → 跳转资料库并自动打开编辑框；通讯录联系人命中
+- v4：schema v3→v4 升级与全新建库（50 个触发器）；知识库新建/编辑/保存/搜索、Markdown 预览；审查 CRUD + 参会人员角色；
+  交付记录 + 文件快照；任务进度 / 开始日期 / 阶段（含示例任务与列表展示）；自定义字段定义与值读写；网址引用节点显示 / 属性面板 / 搜索
+- 打包验证：`项目管家-Setup-1.0.0.exe` 安装包生成；`win-unpacked/项目管家.exe` 首启建库（v4）、示例数据写入、全部页面渲染 `errors: []`
 - 开发模式（`npm run dev`）与生产模式（`npm start`）均可启动
 
 ---
@@ -271,7 +311,7 @@ SMOKE_TEST=1 SMOKE_STEPS=scripts/smoke-steps-v3.cjs npx electron .
 ## 七、已知限制 & 下一步路线
 
 **已知限制**
-- 原生打包（electron-builder 生成安装包）尚未配置；当前用 `npm start` / `npm run dev` 运行
+- 安装包未配置代码签名（Windows 首次运行可能提示未知发布者，点「更多信息 → 仍要运行」即可）
 - Electron 二进制在 npm 11 下可能被 `allowScripts` 拦截；换机 `npm install` 后如遇 `Electron failed to install correctly`，
   执行 `node node_modules/electron/install.js` 或允许 electron 安装脚本
 - 浏览器预览模式（`dev:web`）没有系统文件对话框，只能手动填写文件引用路径；不检查文件存在
@@ -283,9 +323,25 @@ SMOKE_TEST=1 SMOKE_STEPS=scripts/smoke-steps-v3.cjs npx electron .
 
 **后续路线（按价值排序）**
 1. **资料增强**：按指纹自动找回移动后的文件；版本组在画布上的节点展示；资料导出清单
-2. **知识库**：富文本（JSON 正文 + 纯文本全文搜索）、附件、版本历史
-3. **项目审查**：局审 / 部审 / 发改委审查 / 专家评审会，参会人员（可复用通讯录联系人）
+2. **知识库增强**：版本历史、附件上传、文档封面
+3. **画布思路增强**：卡片 / 联系线、时间轴依赖
 4. **智能体（MCP）**：本机 HTTP JSON-RPC + token 鉴权，工具覆盖搜索 / 项目 / 待办 / 随手记等
-5. **交付记录 / 自定义字段 / 任务升级 / 画布卡片与联系线 / 时间轴依赖**
+5. **提醒与协作**：待办提醒 / 多人负责 / 优先级；项目成员角色
 6. **云同步**：账号体系、`sync_outbox` 上传 / `sync_incoming` 回写、数据密钥加密、冲突合并（按 `updated_at` + 软删除）
-7. **打包发布**：electron-builder（NSIS 安装包 / 自动更新）
+7. **发布优化**：代码签名、自动更新（latest.yml + blockmap 已生成）
+
+
+---
+
+## 八、安装包与版本管理
+
+- 安装包：`F:\a\案序\anzhuangwenj\项目管家-Setup-1.0.0.exe`（NSIS，x64，92 MB）
+  - 安装器为「可选安装目录」模式（oneClick: false），安装后创建桌面快捷方式与开始菜单项「项目管家」
+  - 用户数据位置：`%APPDATA%\项目管家\data\projectkeeper.sqlite`，资料库文件：`%APPDATA%\项目管家\library\`
+  - 卸载可在「设置 → 应用」或开始菜单卸载项中进行；卸载默认保留用户数据
+- 本地 Git：仓库位于 `F:\a\案序\xiangmuguanli\.git`（分支 `main`，tag `v1.0.0`），已配置远程
+  `origin = git@github.com:kouzixi/xiangmuguanli.git`（SSH 走 `ssh.github.com:443`，公钥 `~/.ssh/id_ed25519.pub`）
+  - 推送前需要在 GitHub 上创建空仓库 `xiangmuguanli`，并把公钥加入账号的 SSH keys
+  - 推送命令：`git push -u origin main && git push origin v1.0.0`
+  - 重新打包：`npm run dist`；若本机无法访问 GitHub 下载 NSIS 工具，可先设置环境变量
+    `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`（`electronDownload.mirror` 已写入 package.json 的 build 配置）
