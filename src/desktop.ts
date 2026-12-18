@@ -24,7 +24,7 @@ const webFallback: DesktopBridge = {
   isElectron: false,
   async appInfo(): Promise<AppInfo> {
     return {
-      version: '2.0.0',
+      version: '2.0.1',
       name: '厦金大桥项目管理',
       electron: '',
       chrome: navigator.userAgent,
@@ -79,6 +79,9 @@ const webFallback: DesktopBridge = {
   },
   async statPaths() {
     return [];
+  },
+  async readFile() {
+    return { ok: false, error: '浏览器预览模式不支持读取本机文件' };
   },
   async openPath() {
     return { ok: false, error: '浏览器模式不支持打开本地文件' };

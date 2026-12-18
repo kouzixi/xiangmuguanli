@@ -211,7 +211,7 @@ export default function SyncPage() {
             }
           >
             <Descriptions column={{ xs: 1, md: 2 }} size="small" colon={false} labelStyle={{ width: 110 }}>
-              <Descriptions.Item label="当前版本">v{info?.version ?? '2.0.0'}</Descriptions.Item>
+              <Descriptions.Item label="当前版本">v{info?.version ?? '2.0.1'}</Descriptions.Item>
               <Descriptions.Item label="更新状态">{update.message || '尚未检查'}</Descriptions.Item>
             </Descriptions>
             <div className="cv-muted" style={{ fontSize: 12 }}>

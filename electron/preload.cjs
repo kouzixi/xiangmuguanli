@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('desktop', {
   pickFolders: () => ipcRenderer.invoke('dialog:pickFolders'),
   pickDirectory: () => ipcRenderer.invoke('dialog:pickDirectory'),
   statPaths: (paths) => ipcRenderer.invoke('fs:stat', paths),
+  readFile: (p) => ipcRenderer.invoke('fs:read', p),
   openPath: (p) => ipcRenderer.invoke('shell:openPath', p),
   showItemInFolder: (p) => ipcRenderer.invoke('shell:showItemInFolder', p),
   openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),

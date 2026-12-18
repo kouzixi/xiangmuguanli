@@ -4,6 +4,7 @@ import type { ColumnsType } from 'antd/es/table';
 import {
   ApartmentOutlined,
   DeleteOutlined,
+  EyeOutlined,
   FileAddOutlined,
   FileOutlined,
   FolderAddOutlined,
@@ -33,6 +34,7 @@ import { addPickedRefs, applyRelink } from '../../db/fileOps';
 import type { FileRef, ProjectView, VersionGroup } from '../../types';
 import { formatBytes, formatDateTime } from '../../utils';
 import PromptDialog from '../../components/PromptDialog';
+import FilePreviewModal from '../../components/FilePreviewModal';
 
 interface Props {
   project: ProjectView;
@@ -62,6 +64,11 @@ export default function MaterialsTab({ project }: Props) {
   const [topicF, setTopicF] = useState<string>('all');
   const [existsMap, setExistsMap] = useState<Record<string, boolean>>({});
   const [checkTick, setCheckTick] = useState(0);
+  const [preview, setPreview] = useState<{ open: boolean; path: string; name: string }>({
+    open: false,
+    path: '',
+    name: '',
+  });
 
   // 自动检查本项目文件是否还在原路径（Electron 下可用）
   useEffect(() => {
@@ -235,10 +242,20 @@ export default function MaterialsTab({ project }: Props) {
     },
     {
       title: '操作',
-      width: 172,
+      width: 210,
       render: (_, row) => (
         <Space size={0}>
-          <Tooltip title="打开文件">
+          {!row.ref.is_dir && (
+            <Tooltip title="预览文件（支持图片 / PDF / DXF / 文本）">
+              <Button
+                type="text"
+                size="small"
+                icon={<EyeOutlined />}
+                onClick={() => setPreview({ open: true, path: row.ref.path, name: row.ref.name })}
+              />
+            </Tooltip>
+          )}
+          <Tooltip title="用系统程序打开">
             <Button type="text" size="small" icon={<FolderOpenOutlined />} onClick={() => void openFile(row.ref.path)} />
           </Tooltip>
           <Tooltip title="在画布中定位">
@@ -350,7 +367,16 @@ export default function MaterialsTab({ project }: Props) {
                     { value: 'archived', label: '归档' },
                   ]}
                 />
-                <Tooltip title="打开文件">
+                <Tooltip title="预览文件">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    onClick={() => setPreview({ open: true, path: m.path, name: m.name })}
+                  >
+                    <EyeOutlined />
+                  </button>
+                </Tooltip>
+                <Tooltip title="用系统程序打开">
                   <button type="button" className="icon-btn" onClick={() => void openFile(m.path)}>
                     <FolderOpenOutlined />
                   </button>
@@ -485,6 +511,13 @@ export default function MaterialsTab({ project }: Props) {
         placeholder="例如：总平面图、可研报告"
         onCancel={() => setVgPrompt((p) => ({ ...p, open: false }))}
         onOk={onVgPromptOk}
+      />
+
+      <FilePreviewModal
+        open={preview.open}
+        path={preview.path}
+        name={preview.name}
+        onClose={() => setPreview((p) => ({ ...p, open: false }))}
       />
     </div>
   );

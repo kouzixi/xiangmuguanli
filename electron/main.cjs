@@ -220,6 +220,19 @@ function registerIpc() {
     return r.filePaths.map(statOne);
   });
 
+  ipcMain.handle('fs:read', (_e, p) => {
+    try {
+      const st = fs.statSync(p);
+      if (!st.isFile()) return { ok: false, error: '不是文件' };
+      const MAX = 80 * 1024 * 1024;
+      if (st.size > MAX) return { ok: false, error: `文件过大（${Math.round(st.size / 1024 / 1024)} MB），超过 80 MB 预览限制` };
+      const bytes = fs.readFileSync(p);
+      return { ok: true, bytes: new Uint8Array(bytes), size: st.size };
+    } catch (e) {
+      return { ok: false, error: '读取失败：' + (e && e.message ? e.message : String(e)) };
+    }
+  });
+
   ipcMain.handle('fs:stat', (_e, paths) => {
     return (paths || []).map(statOne);
   });

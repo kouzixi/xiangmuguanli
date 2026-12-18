@@ -45,6 +45,7 @@ export interface DesktopBridge {
   pickFolders(): Promise<PickedFile[]>;
   pickDirectory(): Promise<string | null>;
   statPaths(paths: string[]): Promise<PickedFile[]>;
+  readFile(p: string): Promise<{ ok: boolean; bytes?: Uint8Array; size?: number; error?: string }>;
   openPath(p: string): Promise<{ ok: boolean; error: string | null }>;
   openExternal(url: string): Promise<{ ok: boolean; error: string | null }>;
   showItemInFolder(p: string): Promise<boolean>;

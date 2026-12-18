@@ -3,7 +3,7 @@
 专为**厦金大桥（厦门段）**工程项目管理服务的桌面工具（对标 `F:\a\案序\projecthub.exe` 案序 2.3.1）。
 
 不复刻它的界面，而是复用其最值得借鉴的架构思想：**统一数据模型 + 全局软删除 + SQLite 触发器自动登记同步出站队列**，
-并在最小闭环（项目 / 阶段 / 画布 / 待办）之上，补齐**项目资料管理、全局搜索、版本组、随手记、浅色 / 深色外观、天地图项目地图、资料库、通讯录、知识库、项目审查、交付记录、任务升级、自定义字段、画布网址引用**，并支持打包为 Windows 安装包。
+并在最小闭环（项目 / 阶段 / 画布 / 待办）之上，补齐**项目资料管理（含图片 / PDF / DXF CAD 图纸 / 文本在线预览）、全局搜索、版本组、随手记、浅色 / 深色外观、天地图项目地图、资料库、通讯录、知识库、项目审查、交付记录、任务升级、自定义字段、画布网址引用**，并支持打包为 Windows 安装包。
 
 ---
 
@@ -24,7 +24,7 @@ npm run dev:web      # 纯浏览器预览（数据存 localStorage，无需 Elec
 npm run dist         # 打包 Windows 安装包（electron-builder NSIS，输出到 ../anzhuangwenj）
 ```
 
-安装包：`F:\a\案序\2.0\XJJT-Setup-2.0.0.exe`（111 MB，双击安装，可选择安装目录、创建桌面与开始菜单快捷方式；同目录 `win-unpacked/` 为免安装版；`latest.yml` / `.blockmap` 供自动更新使用）。
+安装包：`F:\a\案序\2.0\XJJT-Setup-2.0.1.exe`（双击安装，可选择安装目录、创建桌面与开始菜单快捷方式；同目录 `win-unpacked/` 为免安装版；`latest.yml` / `.blockmap` 供自动更新使用）。
 
 > 原产品用 Tauri 2（Rust）。本机没有 Rust / MSVC 工具链，所以桌面壳改用 **Electron**（同为桌面应用、Node 生态、零编译依赖），
 > 前端与数据层（React + Vite + SQLite）保持不变，后续若要换回 Tauri，业务代码几乎不用动。
@@ -58,6 +58,15 @@ npm run dist         # 打包 Windows 安装包（electron-builder NSIS，输出
 - **子项目**：一层子项目，独立阶段 / 负责人 / 进度；主项目「共享」主题自动继承到子项目画布（只读）
 - **待办**：项目待办 + 个人待办统一管理；筛选（全部 / 未完成 / 已完成 / 重要）、按项目 / 个人筛选、搜索、逾期标签、重要星标
 - **人员**：本单位人员 CRUD
+
+### 文件预览（v2.0.1）
+- 项目「资料」Tab 与版本组成员新增「预览」按钮（眼睛图标）：
+  - **DXF CAD 图纸**：内置轻量 DXF 解析 + SVG 渲染（支持直线 / 多段线 / 圆 / 圆弧 / 椭圆 / 样条 / 文字 / 块引用），可滚轮缩放、拖动平移、适应窗口
+  - **图片**：png / jpg / jpeg / gif / webp / bmp / svg / ico / avif
+  - **PDF**：内嵌浏览器 PDF 阅读器直接预览
+  - **文本 / 代码 / 表格**：txt / md / csv / json / xml / yaml / log / 常见源代码，自动识别 UTF-8 / GBK 编码
+  - 其他格式（DWG、Office 等）：提示暂不支持并一键用系统程序打开 / 在文件夹中显示
+- 图标使用项目提供的厦金大桥效果图（`src/assets/bridge-photo.jpg`，自动裁掉水印并圆角处理），`npm run make-icon` 可重新生成多尺寸 ICO
 
 ### M2 画布 2.0
 - 思维导图式画布（@xyflow/react）：项目根节点、可嵌套的**主题节点**、**文件引用节点**（不移动 / 不复制文件，记录路径 + 身份指纹）、**收集箱**
@@ -306,7 +315,7 @@ SMOKE_TEST=1 SMOKE_STEPS=scripts/smoke-steps-v4.cjs npx electron .
 - 全局搜索：资料库条目命中 → 跳转资料库并自动打开编辑框；通讯录联系人命中
 - v4：schema v3→v4 升级与全新建库（50 个触发器）；知识库新建/编辑/保存/搜索、Markdown 预览；审查 CRUD + 参会人员角色；
   交付记录 + 文件快照；任务进度 / 开始日期 / 阶段（含示例任务与列表展示）；自定义字段定义与值读写；网址引用节点显示 / 属性面板 / 搜索
-- 打包验证：`厦金大桥项目管理-Setup-2.0.0.exe` 安装包生成；`win-unpacked/厦金大桥项目管理.exe` 首启建库（v4）、示例数据写入、全部页面渲染 `errors: []`
+- 打包验证：`厦金大桥项目管理-Setup-2.0.1.exe` 安装包生成；`win-unpacked/厦金大桥项目管理.exe` 首启建库（v4）、示例数据写入、全部页面渲染 `errors: []`
 - 开发模式（`npm run dev`）与生产模式（`npm start`）均可启动
 
 ---
@@ -339,8 +348,8 @@ SMOKE_TEST=1 SMOKE_STEPS=scripts/smoke-steps-v4.cjs npx electron .
 ## 八、安装包、版本管理与自动更新
 
 - 2.0 安装包目录：`F:\a\案序\2.0\`
-  - `XJJT-Setup-2.0.0.exe`：NSIS 安装包（x64，111 MB）
-  - `XJJT-Setup-2.0.0.exe.blockmap`、`latest.yml`：electron-updater 自动更新元数据
+  - `XJJT-Setup-2.0.1.exe`：NSIS 安装包（x64，111 MB）
+  - `XJJT-Setup-2.0.1.exe.blockmap`、`latest.yml`：electron-updater 自动更新元数据
   - `win-unpacked/`：免安装版（直接运行 `厦金大桥项目管理.exe`）
   - `软件图标-厦金大桥.png`：厦金大桥图标预览（`build/icon.ico` 为实际图标，由 `npm run make-icon` 生成）
 - 安装器为「可选安装目录」模式（oneClick: false），安装后创建桌面快捷方式与开始菜单项「厦金大桥项目管理」

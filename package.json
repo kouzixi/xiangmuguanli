@@ -1,7 +1,7 @@
 {
   "name": "xiangmuguanli",
   "productName": "厦金大桥项目管理",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "type": "module",
   "description": "厦金大桥（厦门段）工程项目管理工具：项目 / 画布 / 资料管理 / 全局搜索 / 地图 / 资料库 / 通讯录 / 知识库 / 审查 / 交付 / 待办",
