@@ -29,6 +29,7 @@ export interface DesktopBridge {
   dbRead(): Promise<Uint8Array | null>;
   dbWrite(bytes: Uint8Array): Promise<{ ok: boolean; path: string; error?: string }>;
   dbExport(bytes: Uint8Array): Promise<{ ok: boolean; canceled?: boolean; path?: string }>;
+  dbImport(): Promise<{ ok: boolean; canceled?: boolean; path?: string; bytes?: Uint8Array; error?: string }>;
   pickFiles(): Promise<PickedFile[]>;
   pickFolders(): Promise<PickedFile[]>;
   pickDirectory(): Promise<string | null>;

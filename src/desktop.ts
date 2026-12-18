@@ -53,6 +53,9 @@ const webFallback: DesktopBridge = {
   async dbExport() {
     return { ok: false, canceled: true };
   },
+  async dbImport() {
+    return { ok: false, canceled: true };
+  },
   async pickFiles(): Promise<PickedFile[]> {
     return [];
   },

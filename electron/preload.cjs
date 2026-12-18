@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('desktop', {
   dbRead: () => ipcRenderer.invoke('db:read'),
   dbWrite: (bytes) => ipcRenderer.invoke('db:write', bytes),
   dbExport: (bytes) => ipcRenderer.invoke('db:export', bytes),
+  dbImport: () => ipcRenderer.invoke('db:import'),
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   pickFolders: () => ipcRenderer.invoke('dialog:pickFolders'),
   pickDirectory: () => ipcRenderer.invoke('dialog:pickDirectory'),

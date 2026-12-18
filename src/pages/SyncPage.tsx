@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { App, Button, Card, Col, Descriptions, Row, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { CloudUploadOutlined, DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CloudUploadOutlined, DownloadOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
 import { useApp } from '../app-context';
 import {
   clearOutbox,
@@ -10,7 +10,7 @@ import {
   outboxTableStats,
   outboxTotal,
 } from '../db/repo';
-import { exportBackup, schemaVersion } from '../db/database';
+import { exportBackup, importBackup, schemaVersion } from '../db/database';
 import type { OutboxRow } from '../types';
 import { formatDateTime } from '../utils';
 
@@ -86,6 +86,26 @@ export default function SyncPage() {
     }
   };
 
+  const doImport = () => {
+    modal.confirm({
+      title: '导入数据库备份？',
+      content:
+        '导入会用备份文件完全替换当前所有数据，且不可撤销。建议先导出一份当前备份。是否继续？',
+      okText: '导入并替换',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        const r = await importBackup();
+        if (r.ok) {
+          message.success('导入成功，正在重新加载…');
+          setTimeout(() => window.location.reload(), 600);
+        } else if (!r.canceled) {
+          message.error(r.error || '导入失败');
+        }
+      },
+    });
+  };
+
   const columns: ColumnsType<OutboxRow> = [
     {
       title: '表',
@@ -131,6 +151,9 @@ export default function SyncPage() {
         <Space>
           <Button icon={<ReloadOutlined />} onClick={bump}>
             刷新
+          </Button>
+          <Button icon={<UploadOutlined />} disabled={!isElectron} onClick={doImport}>
+            导入数据库备份
           </Button>
           <Button icon={<DownloadOutlined />} loading={exporting} disabled={!isElectron} onClick={() => void doExport()}>
             导出数据库备份

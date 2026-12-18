@@ -118,6 +118,38 @@ export async function exportBackup(): Promise<{ ok: boolean; canceled?: boolean;
   return desktop.dbExport(exportBytes());
 }
 
+/** 从备份文件导入并替换当前数据库（Electron 会弹打开对话框） */
+export async function importBackup(): Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }> {
+  const picked = await desktop.dbImport();
+  if (!picked.ok) return picked;
+  const bytes = picked.bytes;
+  if (!bytes || !bytes.length) return { ok: false, error: '备份文件为空' };
+  const sql = await loadSqlJs();
+  let next: Database;
+  try {
+    next = new sql.Database(bytes);
+  } catch {
+    return { ok: false, error: '不是有效的 SQLite 数据库文件' };
+  }
+  try {
+    next.run('PRAGMA foreign_keys = ON;');
+    runMigrations(next);
+    const hasProjects = next.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'");
+    if (!hasProjects.length) {
+      try { next.close(); } catch { /* ignore */ }
+      return { ok: false, error: '这不是项目管家的数据库备份（缺少 projects 表）' };
+    }
+  } catch (e) {
+    try { next.close(); } catch { /* ignore */ }
+    return { ok: false, error: '导入失败：' + (e instanceof Error ? e.message : String(e)) };
+  }
+  const old = db;
+  db = next;
+  try { old?.close(); } catch { /* ignore */ }
+  await persistNow();
+  return { ok: true, path: picked.path };
+}
+
 export function schemaVersion(): number {
   return getUserVersion(getDb());
 }

@@ -126,6 +126,23 @@ function registerIpc() {
     return { ok: true, path: r.filePath };
   });
 
+  ipcMain.handle('db:import', async () => {
+    const win = BrowserWindow.getFocusedWindow() || mainWindow;
+    const r = await dialog.showOpenDialog(win, {
+      title: '导入数据库备份',
+      properties: ['openFile'],
+      filters: [{ name: 'SQLite 数据库', extensions: ['sqlite', 'db'] }],
+    });
+    if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
+    const p = r.filePaths[0];
+    try {
+      const bytes = fs.readFileSync(p);
+      return { ok: true, path: p, bytes: new Uint8Array(bytes) };
+    } catch (e) {
+      return { ok: false, path: p, error: String(e) };
+    }
+  });
+
   ipcMain.handle('dialog:pickFiles', async () => {
     const win = BrowserWindow.getFocusedWindow() || mainWindow;
     const r = await dialog.showOpenDialog(win, {

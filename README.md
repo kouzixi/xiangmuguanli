@@ -47,7 +47,7 @@ npm run dist         # 打包 Windows 安装包（electron-builder NSIS，输出
 - SQLite（sql.js / WASM）运行在渲染进程，写入防抖 25ms 落盘 + 关闭 / 隐藏时强制刷盘
 - **迁移机制**：`PRAGMA user_version` + `MIGRATIONS[]`（v1 建表 + 26 个触发器；v2 随手记 + 2；v3 项目位置 / 通讯录 / 资料库 + 10；v4 任务 / 自定义字段 / 知识库 / 审查 / 交付 / 网址 + 12，共 50 个）
 - 全局**软删除**（`deleted_at`）
-- **同步层**：`sync_outbox` + `sync_incoming` + `local_state`；「同步队列（预留）」页实时查看队列、按表统计、模拟上传清空、导出数据库备份
+- **同步层**：`sync_outbox` + `sync_incoming` + `local_state`；「同步队列（预留）」页实时查看队列、按表统计、模拟上传清空、导入 / 导出数据库备份
 
 ### M1 项目核心
 - **工作台**：项目 / 洽谈中 / 已签约 / 未完成待办（含逾期）、阶段分布、置顶与最近项目、待办清单、快捷操作
@@ -223,7 +223,7 @@ END;
 xiangmuguanli/
 ├── package.json / tsconfig.json / vite.config.ts / index.html
 ├── electron/
-│   ├── main.cjs          # 主进程：窗口、IPC（db 读写、选文件、stat、打开文件、导出备份、冒烟测试钩子）
+│   ├── main.cjs          # 主进程：窗口、IPC（db 读写、选文件、stat、打开文件、导入 / 导出备份、冒烟测试钩子）
 │   └── preload.cjs       # contextBridge 暴露 window.desktop
 ├── scripts/
 │   ├── dev.mjs           # 开发启动：Vite dev server + Electron
@@ -232,7 +232,7 @@ xiangmuguanli/
 │   ├── main.tsx / App.tsx / app-context.ts / desktop.ts / types.ts / utils.ts / styles.css
 │   ├── db/
 │   │   ├── schema.ts     # 迁移 SQL（v1 建表 + 触发器 + 种子；v2 随手记）
-│   │   ├── database.ts   # sql.js 初始化、迁移、防抖持久化、导出备份
+│   │   ├── database.ts   # sql.js 初始化、迁移、防抖持久化、导入 / 导出备份
 │   │   ├── query.ts      # all / get / run 封装
 │   │   ├── repo.ts       # 业务 SQL（项目、待办、画布、版本组、随手记、搜索、outbox…）
 │   │   ├── fileOps.ts    # 文件引用公共操作（去重添加、重新关联）
