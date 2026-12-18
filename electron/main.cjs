@@ -1,11 +1,42 @@
 // Electron 主进程：窗口 + 本地文件能力（数据库读写、选择文件、打开/定位文件）。
 // 渲染进程（React）通过 preload 暴露的 window.desktop 调用这些能力。
 const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
 let mainWindow = null;
+let updateState = { state: 'idle', message: '' };
+
+function sendUpdate(payload) {
+  updateState = payload;
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:status', payload);
+  } catch {
+    /* ignore */
+  }
+}
+
+function setupUpdater() {
+  if (!app.isPackaged) return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('checking-for-update', () => sendUpdate({ state: 'checking', message: '正在检查更新…' }));
+  autoUpdater.on('update-available', (info) =>
+    sendUpdate({ state: 'available', version: info.version, message: `发现新版本 v${info.version}，正在下载…` }),
+  );
+  autoUpdater.on('download-progress', (p) =>
+    sendUpdate({ state: 'downloading', percent: p.percent, message: `正在下载更新 ${Math.round(p.percent)}%` }),
+  );
+  autoUpdater.on('update-not-available', () => sendUpdate({ state: 'latest', message: '当前已是最新版本' }));
+  autoUpdater.on('update-downloaded', (info) =>
+    sendUpdate({ state: 'downloaded', version: info.version, message: `新版本 v${info.version} 已下载，点击「重启安装」完成更新` }),
+  );
+  autoUpdater.on('error', (err) =>
+    sendUpdate({ state: 'error', message: '检查更新失败：' + (err && err.message ? err.message : String(err)) }),
+  );
+}
 
 const isDev = !!process.env.VITE_DEV_SERVER_URL;
 
@@ -72,6 +103,32 @@ function findWasm() {
 }
 
 function registerIpc() {
+  ipcMain.handle('app:update-status', () => updateState);
+  ipcMain.handle('app:update-check', async () => {
+    if (!app.isPackaged) {
+      updateState = { state: 'dev', message: '开发模式不检查更新（打包安装后生效）' };
+      return updateState;
+    }
+    try {
+      await autoUpdater.checkForUpdates();
+      return updateState;
+    } catch (e) {
+      updateState = { state: 'error', message: '检查更新失败：' + (e && e.message ? e.message : String(e)) };
+      return updateState;
+    }
+  });
+  ipcMain.handle('app:update-install', () => {
+    if (app.isPackaged) {
+      try {
+        autoUpdater.quitAndInstall();
+        return { ok: true };
+      } catch (e) {
+        return { ok: false, error: String(e) };
+      }
+    }
+    return { ok: false, error: '开发模式不支持安装更新' };
+  });
+
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
     name: app.getName(),
@@ -241,7 +298,11 @@ function createWindow() {
     height: 900,
     minWidth: 1120,
     minHeight: 720,
-    title: '项目管家',
+    title: '厦金大桥项目管理',
+    icon: (() => {
+      const p = path.join(__dirname, '..', 'build', 'icon.ico');
+      return fs.existsSync(p) ? p : undefined;
+    })(),
     backgroundColor: '#f5f7fb',
     show: false,
     autoHideMenuBar: true,
@@ -269,6 +330,14 @@ function createWindow() {
   });
 
   mainWindow.webContents.on('did-finish-load', () => {
+    if (!app.isPackaged && process.env.SMOKE_TEST !== '1') {
+      // 开发模式早检查也只会返回开发模式提示，不主动弹窗
+    }
+    if (app.isPackaged && process.env.SMOKE_TEST !== '1') {
+      setTimeout(() => {
+        autoUpdater.checkForUpdates().catch((e) => sendUpdate({ state: 'error', message: String(e) }));
+      }, 5000);
+    }
     if (process.env.SMOKE_TEST === '1') {
       const out = (...a) => {
         const line = a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
@@ -337,6 +406,19 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
+  // 兼容旧版数据目录：从「项目管家」迁移到新品牌目录（仅首次）
+  try {
+    const legacy = path.join(app.getPath('appData'), '项目管家');
+    const current = app.getPath('userData');
+    if (legacy !== current && fs.existsSync(legacy) && !fs.existsSync(current)) {
+      fs.cpSync(legacy, current, { recursive: true });
+    }
+  } catch (e) {
+    console.error('[main] userData migrate failed', e);
+  }
+
+  app.setAppUserModelId('com.xjjt.projectmanager');
+
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
@@ -347,6 +429,7 @@ if (!gotLock) {
   app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
     registerIpc();
+    setupUpdater();
     createWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

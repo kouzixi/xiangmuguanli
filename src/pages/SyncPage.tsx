@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { App, Button, Card, Col, Descriptions, Row, Space, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { CloudUploadOutlined, DownloadOutlined, ReloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { CloudUploadOutlined, DownloadOutlined, ReloadOutlined, UploadOutlined, CloudDownloadOutlined, CheckCircleOutlined } from '@ant-design/icons';
+import { desktop } from '../desktop';
+import type { UpdateStatus } from '../env';
 import { useApp } from '../app-context';
 import {
   clearOutbox,
@@ -41,6 +43,34 @@ export default function SyncPage() {
   const { message, modal } = App.useApp();
   const [exporting, setExporting] = useState(false);
   const [schemaVer, setSchemaVer] = useState(0);
+  const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle', message: '' });
+  const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    (async () => {
+      try {
+        setUpdate(await desktop.updateStatus());
+        off = desktop.onUpdateStatus((s) => setUpdate(s));
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => off?.();
+  }, []);
+
+  const checkUpdate = async () => {
+    setChecking(true);
+    try {
+      const r = await desktop.checkForUpdates();
+      setUpdate(r);
+      if (r.state === 'latest') message.success('当前已是最新版本');
+      else if (r.state === 'error' || r.state === 'dev') message.info(r.message);
+      else message.info(r.message || '已开始检查更新');
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const total = useMemo(() => outboxTotal(), [rev]);
   const stats = useMemo(() => outboxTableStats(), [rev]);
@@ -162,6 +192,34 @@ export default function SyncPage() {
       </div>
 
       <Row gutter={[14, 14]}>
+        <Col xs={24}>
+          <Card
+            size="small"
+            title="软件更新"
+            extra={
+              <Space>
+                {update.state === 'downloaded' ? (
+                  <Button size="small" type="primary" icon={<CheckCircleOutlined />} onClick={() => void desktop.installUpdate()}>
+                    重启安装 v{update.version}
+                  </Button>
+                ) : (
+                  <Button size="small" icon={<CloudDownloadOutlined />} loading={checking} onClick={() => void checkUpdate()}>
+                    检查更新
+                  </Button>
+                )}
+              </Space>
+            }
+          >
+            <Descriptions column={{ xs: 1, md: 2 }} size="small" colon={false} labelStyle={{ width: 110 }}>
+              <Descriptions.Item label="当前版本">v{info?.version ?? '2.0.0'}</Descriptions.Item>
+              <Descriptions.Item label="更新状态">{update.message || '尚未检查'}</Descriptions.Item>
+            </Descriptions>
+            <div className="cv-muted" style={{ fontSize: 12 }}>
+              安装版启动时自动检查 GitHub Releases 上的新版本；新版本会自动下载，下载完成后点「重启安装」完成升级。
+            </div>
+          </Card>
+        </Col>
+
         <Col xs={24}>
           <Card size="small" title="本地数据库">
             <Descriptions column={{ xs: 1, md: 2 }} size="small" colon={false} labelStyle={{ width: 110 }}>

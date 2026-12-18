@@ -22,6 +22,13 @@ export interface AppInfo {
   isDev: boolean;
 }
 
+export interface UpdateStatus {
+  state: 'idle' | 'dev' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'latest' | 'error';
+  message: string;
+  version?: string;
+  percent?: number;
+}
+
 export interface DesktopBridge {
   isElectron: boolean;
   appInfo(): Promise<AppInfo>;
@@ -30,6 +37,10 @@ export interface DesktopBridge {
   dbWrite(bytes: Uint8Array): Promise<{ ok: boolean; path: string; error?: string }>;
   dbExport(bytes: Uint8Array): Promise<{ ok: boolean; canceled?: boolean; path?: string }>;
   dbImport(): Promise<{ ok: boolean; canceled?: boolean; path?: string; bytes?: Uint8Array; error?: string }>;
+  updateStatus(): Promise<UpdateStatus>;
+  checkForUpdates(): Promise<UpdateStatus>;
+  installUpdate(): Promise<{ ok: boolean; error?: string }>;
+  onUpdateStatus(cb: (status: UpdateStatus) => void): () => void;
   pickFiles(): Promise<PickedFile[]>;
   pickFolders(): Promise<PickedFile[]>;
   pickDirectory(): Promise<string | null>;

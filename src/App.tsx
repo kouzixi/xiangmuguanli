@@ -20,7 +20,7 @@ import {
 import { AppCtx, type AppContextValue, type ThemeMode } from './app-context';
 import { desktop, isElectron } from './desktop';
 import { openDatabase, persistNow } from './db/database';
-import { seedDemoExtrasIfNeeded, seedDemoExtrasV4IfNeeded, seedDemoIfNeeded } from './db/seed';
+import { seedDemoExtrasIfNeeded, seedDemoExtrasV4IfNeeded, seedDemoExtrasV5IfNeeded, seedDemoIfNeeded } from './db/seed';
 import { getProject, listLocalState, setLocalState } from './db/repo';
 import type { AppInfo } from './env';
 import DashboardPage from './pages/DashboardPage';
@@ -36,6 +36,7 @@ import MapPage from './pages/MapPage';
 import KnowledgePage from './pages/KnowledgePage';
 import ProjectFormModal from './components/ProjectFormModal';
 import CommandPalette from './components/CommandPalette';
+import appIcon from './assets/app-icon.png';
 
 const { Sider, Content } = Layout;
 
@@ -138,6 +139,7 @@ export default function App() {
         seedDemoIfNeeded();
         seedDemoExtrasIfNeeded();
         seedDemoExtrasV4IfNeeded();
+        seedDemoExtrasV5IfNeeded();
         await persistNow();
         const ai = await desktop.appInfo();
         if (cancelled) return;
@@ -305,10 +307,12 @@ export default function App() {
       <Layout className="app-layout">
         <Sider width={212} theme="light" className="app-sider">
           <div className="app-brand" onClick={() => navigate('/')}>
-            <div className="app-brand-mark">项</div>
+            <div className="app-brand-mark">
+              <img src={appIcon} alt="厦金大桥" />
+            </div>
             <div>
-              <div className="app-brand-name">项目管家</div>
-              <div className="app-brand-sub">PROJECT KEEPER</div>
+              <div className="app-brand-name">厦金大桥项目管理</div>
+              <div className="app-brand-sub">厦门段 · XIAMEN-KINMEN</div>
             </div>
           </div>
           <div className="app-search-wrap">

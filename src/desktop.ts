@@ -24,8 +24,8 @@ const webFallback: DesktopBridge = {
   isElectron: false,
   async appInfo(): Promise<AppInfo> {
     return {
-      version: '0.1.0',
-      name: '项目管家',
+      version: '2.0.0',
+      name: '厦金大桥项目管理',
       electron: '',
       chrome: navigator.userAgent,
       node: '',
@@ -55,6 +55,18 @@ const webFallback: DesktopBridge = {
   },
   async dbImport() {
     return { ok: false, canceled: true };
+  },
+  async updateStatus() {
+    return { state: 'dev', message: '浏览器预览模式不支持自动更新' };
+  },
+  async checkForUpdates() {
+    return { state: 'dev', message: '浏览器预览模式不支持自动更新' };
+  },
+  async installUpdate() {
+    return { ok: false, error: '浏览器预览模式不支持自动更新' };
+  },
+  onUpdateStatus() {
+    return () => {};
   },
   async pickFiles(): Promise<PickedFile[]> {
     return [];

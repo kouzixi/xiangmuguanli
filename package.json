@@ -1,11 +1,11 @@
 {
   "name": "xiangmuguanli",
-  "productName": "项目管家",
-  "version": "1.0.0",
+  "productName": "厦金大桥项目管理",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "工程咨询行业项目管理工具：项目 / 画布 / 资料管理 / 全局搜索 / 地图 / 资料库 / 通讯录 / 知识库 / 审查 / 交付 / 待办",
-  "author": "ProjectKeeper",
+  "description": "厦金大桥（厦门段）工程项目管理工具：项目 / 画布 / 资料管理 / 全局搜索 / 地图 / 资料库 / 通讯录 / 知识库 / 审查 / 交付 / 待办",
+  "author": "厦金大桥（厦门段）项目管理",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -14,12 +14,14 @@
     "build": "tsc --noEmit && vite build",
     "start": "electron .",
     "pack": "npm run build && electron-builder --win --dir",
-    "dist": "npm run build && electron-builder --win nsis --x64"
+    "dist": "npm run build && electron-builder --win nsis --x64",
+    "make-icon": "electron scripts/make-icon.cjs"
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",
     "@xyflow/react": "^12.4.4",
     "antd": "^5.24.2",
+    "electron-updater": "^6.8.11",
     "leaflet": "^1.9.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -37,9 +39,9 @@
     "vite": "^6.1.0"
   },
   "build": {
-    "appId": "com.projectkeeper.desktop",
-    "productName": "项目管家",
-    "copyright": "Copyright © 2026 ProjectKeeper",
+    "appId": "com.xjjt.projectmanager",
+    "productName": "厦金大桥项目管理",
+    "copyright": "Copyright © 2026 厦金大桥（厦门段）项目管理",
     "asar": true,
     "directories": {
       "output": "../anzhuangwenj",
@@ -48,8 +50,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "package.json",
-      "!node_modules/**/*"
+      "package.json"
     ],
     "electronDownload": {
       "mirror": "https://npmmirror.com/mirrors/electron/"
@@ -58,7 +59,9 @@
       "target": [
         {
           "target": "nsis",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "icon": "build/icon.ico"
@@ -69,10 +72,17 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "项目管家",
-      "uninstallDisplayName": "项目管家",
-      "artifactName": "项目管家-Setup-${version}.exe"
-    }
+      "shortcutName": "厦金大桥项目管理",
+      "uninstallDisplayName": "厦金大桥项目管理",
+      "artifactName": "XJJT-Setup-${version}.exe"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "kouzixi",
+        "repo": "xiangmuguanli"
+      }
+    ]
   },
   "allowScripts": {
     "electron@35.7.5": true,

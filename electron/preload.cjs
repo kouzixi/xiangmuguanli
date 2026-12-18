@@ -9,6 +9,14 @@ contextBridge.exposeInMainWorld('desktop', {
   dbWrite: (bytes) => ipcRenderer.invoke('db:write', bytes),
   dbExport: (bytes) => ipcRenderer.invoke('db:export', bytes),
   dbImport: () => ipcRenderer.invoke('db:import'),
+  updateStatus: () => ipcRenderer.invoke('app:update-status'),
+  checkForUpdates: () => ipcRenderer.invoke('app:update-check'),
+  installUpdate: () => ipcRenderer.invoke('app:update-install'),
+  onUpdateStatus: (cb) => {
+    const listener = (_e, status) => cb(status);
+    ipcRenderer.on('update:status', listener);
+    return () => ipcRenderer.removeListener('update:status', listener);
+  },
   pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
   pickFolders: () => ipcRenderer.invoke('dialog:pickFolders'),
   pickDirectory: () => ipcRenderer.invoke('dialog:pickDirectory'),

@@ -1,6 +1,6 @@
-# 项目管家 · ProjectKeeper
+# 厦金大桥项目管理 · 厦门段
 
-面向**工程咨询 / 规划设计行业**的项目管理桌面工具（对标 `F:\a\案序\projecthub.exe` 案序 2.3.1）。
+专为**厦金大桥（厦门段）**工程项目管理服务的桌面工具（对标 `F:\a\案序\projecthub.exe` 案序 2.3.1）。
 
 不复刻它的界面，而是复用其最值得借鉴的架构思想：**统一数据模型 + 全局软删除 + SQLite 触发器自动登记同步出站队列**，
 并在最小闭环（项目 / 阶段 / 画布 / 待办）之上，补齐**项目资料管理、全局搜索、版本组、随手记、浅色 / 深色外观、天地图项目地图、资料库、通讯录、知识库、项目审查、交付记录、任务升级、自定义字段、画布网址引用**，并支持打包为 Windows 安装包。
@@ -24,7 +24,7 @@ npm run dev:web      # 纯浏览器预览（数据存 localStorage，无需 Elec
 npm run dist         # 打包 Windows 安装包（electron-builder NSIS，输出到 ../anzhuangwenj）
 ```
 
-安装包：`F:\a\案序\anzhuangwenj\项目管家-Setup-1.0.0.exe`（92 MB，双击安装，可选择安装目录、创建桌面与开始菜单快捷方式；同目录 `win-unpacked/` 为免安装版）。
+安装包：`F:\a\案序\2.0\XJJT-Setup-2.0.0.exe`（111 MB，双击安装，可选择安装目录、创建桌面与开始菜单快捷方式；同目录 `win-unpacked/` 为免安装版；`latest.yml` / `.blockmap` 供自动更新使用）。
 
 > 原产品用 Tauri 2（Rust）。本机没有 Rust / MSVC 工具链，所以桌面壳改用 **Electron**（同为桌面应用、Node 生态、零编译依赖），
 > 前端与数据层（React + Vite + SQLite）保持不变，后续若要换回 Tauri，业务代码几乎不用动。
@@ -32,8 +32,10 @@ npm run dist         # 打包 Windows 安装包（electron-builder NSIS，输出
 本地数据位置（Windows）：
 
 ```
-%APPDATA%\项目管家\data\projectkeeper.sqlite
+%APPDATA%\厦金大桥项目管理\data\projectkeeper.sqlite
 ```
+
+（首次启动会自动从旧版 `%APPDATA%\项目管家\` 迁移已有数据。升级到 2.0 后首次启动会自动补一个「厦金大桥（厦门段）」示例项目。）
 
 首次启动自动建库、执行全部迁移（当前 schema v4）并写入一份**示例数据**（2 个示例项目、7 个画布主题、6 条待办（含 1 条带进度的任务）、3 位人员、3 条资料库条目、2 个单位、3 位外部联系人、示例项目位置与几何、2 篇知识库文档、1 条专家评审会、2 个自定义字段、1 条画布网址），可直接使用。
 
@@ -42,7 +44,7 @@ npm run dist         # 打包 Windows 安装包（electron-builder NSIS，输出
 ## 二、功能清单
 
 ### M0 骨架
-- Electron 桌面壳：单实例锁、系统文件对话框、原子写库、导出备份
+- Electron 桌面壳：单实例锁、系统文件对话框、原子写库、导入 / 导出备份、**基于 electron-updater + GitHub Releases 的自动更新**
 - React 18 + TypeScript + Vite + Ant Design 5 界面
 - SQLite（sql.js / WASM）运行在渲染进程，写入防抖 25ms 落盘 + 关闭 / 隐藏时强制刷盘
 - **迁移机制**：`PRAGMA user_version` + `MIGRATIONS[]`（v1 建表 + 26 个触发器；v2 随手记 + 2；v3 项目位置 / 通讯录 / 资料库 + 10；v4 任务 / 自定义字段 / 知识库 / 审查 / 交付 / 网址 + 12，共 50 个）
@@ -227,6 +229,7 @@ xiangmuguanli/
 │   └── preload.cjs       # contextBridge 暴露 window.desktop
 ├── scripts/
 │   ├── dev.mjs           # 开发启动：Vite dev server + Electron
+│   ├── make-icon.cjs     # 生成厦金大桥图标（SVG → PNG → 多尺寸 ICO）
 │   └── smoke-steps*.cjs  # 自动化冒烟测试步骤
 ├── src/
 │   ├── main.tsx / App.tsx / app-context.ts / desktop.ts / types.ts / utils.ts / styles.css
@@ -303,7 +306,7 @@ SMOKE_TEST=1 SMOKE_STEPS=scripts/smoke-steps-v4.cjs npx electron .
 - 全局搜索：资料库条目命中 → 跳转资料库并自动打开编辑框；通讯录联系人命中
 - v4：schema v3→v4 升级与全新建库（50 个触发器）；知识库新建/编辑/保存/搜索、Markdown 预览；审查 CRUD + 参会人员角色；
   交付记录 + 文件快照；任务进度 / 开始日期 / 阶段（含示例任务与列表展示）；自定义字段定义与值读写；网址引用节点显示 / 属性面板 / 搜索
-- 打包验证：`项目管家-Setup-1.0.0.exe` 安装包生成；`win-unpacked/项目管家.exe` 首启建库（v4）、示例数据写入、全部页面渲染 `errors: []`
+- 打包验证：`厦金大桥项目管理-Setup-2.0.0.exe` 安装包生成；`win-unpacked/厦金大桥项目管理.exe` 首启建库（v4）、示例数据写入、全部页面渲染 `errors: []`
 - 开发模式（`npm run dev`）与生产模式（`npm start`）均可启动
 
 ---
@@ -333,15 +336,26 @@ SMOKE_TEST=1 SMOKE_STEPS=scripts/smoke-steps-v4.cjs npx electron .
 
 ---
 
-## 八、安装包与版本管理
+## 八、安装包、版本管理与自动更新
 
-- 安装包：`F:\a\案序\anzhuangwenj\项目管家-Setup-1.0.0.exe`（NSIS，x64，92 MB）
-  - 安装器为「可选安装目录」模式（oneClick: false），安装后创建桌面快捷方式与开始菜单项「项目管家」
-  - 用户数据位置：`%APPDATA%\项目管家\data\projectkeeper.sqlite`，资料库文件：`%APPDATA%\项目管家\library\`
-  - 卸载可在「设置 → 应用」或开始菜单卸载项中进行；卸载默认保留用户数据
-- 本地 Git：仓库位于 `F:\a\案序\xiangmuguanli\.git`（分支 `main`，tag `v1.0.0`），已配置远程
-  `origin = git@github.com:kouzixi/xiangmuguanli.git`（SSH 走 `ssh.github.com:443`，公钥 `~/.ssh/id_ed25519.pub`）
-  - 推送前需要在 GitHub 上创建空仓库 `xiangmuguanli`，并把公钥加入账号的 SSH keys
-  - 推送命令：`git push -u origin main && git push origin v1.0.0`
-  - 重新打包：`npm run dist`；若本机无法访问 GitHub 下载 NSIS 工具，可先设置环境变量
-    `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`（`electronDownload.mirror` 已写入 package.json 的 build 配置）
+- 2.0 安装包目录：`F:\a\案序\2.0\`
+  - `XJJT-Setup-2.0.0.exe`：NSIS 安装包（x64，111 MB）
+  - `XJJT-Setup-2.0.0.exe.blockmap`、`latest.yml`：electron-updater 自动更新元数据
+  - `win-unpacked/`：免安装版（直接运行 `厦金大桥项目管理.exe`）
+  - `软件图标-厦金大桥.png`：厦金大桥图标预览（`build/icon.ico` 为实际图标，由 `npm run make-icon` 生成）
+- 安装器为「可选安装目录」模式（oneClick: false），安装后创建桌面快捷方式与开始菜单项「厦金大桥项目管理」
+- 用户数据位置：`%APPDATA%\厦金大桥项目管理\data\projectkeeper.sqlite`，资料库文件：`%APPDATA%\厦金大桥项目管理\library\`
+- 本地 Git：仓库位于 `F:\a\案序\xiangmuguanli\.git`（分支 `main`），远程
+  `origin = git@github.com:kouzixi/xiangmuguanli.git`（SSH 走 `ssh.github.com:443`）
+- **自动更新怎么工作（与案序同类机制）**：
+  1. 应用启动 5 秒后（以及用户在「同步队列 › 软件更新」点「检查更新」时）由 `electron-updater` 向 GitHub Releases 请求 `latest.yml`；
+  2. 比较 `latest.yml` 里的版本号与当前版本，有新版本则自动下载差分/全量安装包（进度通过 IPC 实时显示）；
+  3. 下载完成后提示「重启安装」，调用 `quitAndInstall()` 静默升级。
+- **发布新版本步骤**：
+  1. 修改 `package.json` 的 `version`（如 2.0.1）；
+  2. 执行 `npm run dist`，在 `F:\a\案序\anzhuangwenj\` 得到新安装包 + `latest.yml` + `.blockmap`；
+  3. 在 GitHub 仓库 `kouzixi/xiangmuguanli` 的 Releases 中新建标签（如 `v2.0.1`），把 `XJJT-Setup-<版本>.exe`、`.blockmap`、`latest.yml` 上传为 Release 附件并发布；
+  4. 已安装的客户端下次启动或点「检查更新」即可收到升级。
+  > 注意：electron-updater 从 GitHub Releases 读取元数据需要仓库为 **Public**（公开）；若仓库是 Private，需要在打包时配置带 token 的发布方式，或改用自建服务器 `generic` 更新源。
+- 若本机无法访问 GitHub 下载 NSIS 工具，可先设置环境变量
+  `ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`（`electronDownload.mirror` 已写入 package.json 的 build 配置）

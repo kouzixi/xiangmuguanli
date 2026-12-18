@@ -234,6 +234,63 @@ export function seedDemoExtrasIfNeeded(): void {
 
 
 /** v4 示例数据：知识库文档、一条审查记录（含参会人员）。只在对应数据为空时补充。 */
+export function seedDemoExtrasV5IfNeeded(): void {
+  const flag = get<{ value: string }>(
+    "SELECT value FROM app_settings WHERE key = 'demo_extras_v5' AND deleted_at IS NULL",
+  );
+  if (flag) return;
+  const t = nowIso();
+
+  // 厦门段主项目：首次升级到 2.0 时自动写入一份厦金大桥（厦门段）示例项目
+  const exists = get<{ id: string }>(
+    "SELECT id FROM projects WHERE name LIKE '%厦金大桥%' AND deleted_at IS NULL",
+  );
+  if (!exists) {
+    const owner = get<{ id: string }>('SELECT id FROM people WHERE deleted_at IS NULL ORDER BY created_at LIMIT 1');
+    const pid = createProject({
+      name: '厦金大桥（厦门段）',
+      code: 'XJJT-2025-01',
+      client: '厦门市交通运输局 / 厦门路桥建设集团',
+      stage_id: 'stage-03',
+      owner_id: owner?.id ?? null,
+      deal_status: 'won',
+      progress: 30,
+      color: '#2563eb',
+      address: '福建省厦门市思明区—翔安区（跨海段）',
+      lng: 118.2385,
+      lat: 24.4925,
+      note: '厦金大桥（厦门段）：起于厦门本岛环岛东路，跨海连接翔安机场及大嶝岛，主线双向八车道，跨海段为主跨钢箱梁斜拉桥。',
+    });
+    createTopic(pid, null, '一、项目背景与建设依据');
+    createTopic(pid, null, '二、勘察与方案设计');
+    createTopic(pid, null, '三、施工组织与进度');
+    createTopic(pid, null, '四、质量安全与环保');
+    createTopic(pid, null, '五、征拆协调与对外对接');
+    createTodo({
+      title: '汇总跨海段航评、通航安全影响评价意见',
+      project_id: pid,
+      assignee_id: owner?.id ?? null,
+      due_date: offsetDateInput(5),
+      important: 1,
+      start_date: offsetDateInput(0),
+      progress: 10,
+      stage_id: 'stage-03',
+    });
+    createTodo({
+      title: '核对刘五店航道桥主塔施工图与监测方案',
+      project_id: pid,
+      assignee_id: owner?.id ?? null,
+      due_date: offsetDateInput(12),
+      stage_id: 'stage-04',
+    });
+  }
+
+  run(
+    "INSERT OR REPLACE INTO app_settings (key, value, created_at, updated_at) VALUES ('demo_extras_v5', '1', ?, ?)",
+    [t, t],
+  );
+}
+
 export function seedDemoExtrasV4IfNeeded(): void {
   const flag = get<{ value: string }>(
     "SELECT value FROM app_settings WHERE key = 'demo_extras_v4' AND deleted_at IS NULL",
@@ -251,7 +308,7 @@ export function seedDemoExtrasV4IfNeeded(): void {
       icon: '📘',
       content: `# 项目资料管理说明
 
-欢迎使用**项目管家**的知识库。这里沉淀通用规范、工作方法与项目经验。
+欢迎使用**厦金大桥（厦门段）项目管理**的知识库。这里沉淀通用规范、工作方法与项目经验。
 
 ## 资料组织建议
 
