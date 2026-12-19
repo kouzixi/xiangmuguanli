@@ -14,12 +14,14 @@ import {
   ProjectOutlined,
   ReadOutlined,
   SearchOutlined,
+  SettingOutlined,
   SunOutlined,
   TeamOutlined,
 } from '@ant-design/icons';
 import { AppCtx, type AppContextValue, type ThemeMode } from './app-context';
 import { desktop, isElectron } from './desktop';
 import { openDatabase, persistNow } from './db/database';
+import { indexAllFiles } from './db/fileIndex';
 import { seedDemoExtrasIfNeeded, seedDemoExtrasV4IfNeeded, seedDemoExtrasV5IfNeeded, seedDemoIfNeeded } from './db/seed';
 import { getProject, listLocalState, setLocalState } from './db/repo';
 import type { AppInfo } from './env';
@@ -34,6 +36,7 @@ import LibraryPage from './pages/LibraryPage';
 import ContactsPage from './pages/ContactsPage';
 import MapPage from './pages/MapPage';
 import KnowledgePage from './pages/KnowledgePage';
+import SettingsPage from './pages/SettingsPage';
 import ProjectFormModal from './components/ProjectFormModal';
 import CommandPalette from './components/CommandPalette';
 import appIcon from './assets/app-icon.png';
@@ -153,6 +156,16 @@ export default function App() {
         setInfo(ai);
         setReady(true);
         setRev((r) => r + 1);
+        // 后台给所有项目的文件建立 / 更新全文索引（首次启动或文件改动后），不阻塞界面
+        setTimeout(() => {
+          void indexAllFiles()
+            .then((s) => {
+              if (s.indexed > 0) setRev((r) => r + 1);
+            })
+            .catch(() => {
+              /* 索引失败不影响使用 */
+            });
+        }, 1200);
       } catch (e) {
         console.error(e);
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -228,6 +241,9 @@ export default function App() {
   } else if (pathPart === '/sync') {
     page = <SyncPage />;
     menuKey = 'sync';
+  } else if (pathPart === '/settings') {
+    page = <SettingsPage />;
+    menuKey = 'settings';
   } else {
     page = <DashboardPage />;
     menuKey = 'dashboard';
@@ -302,6 +318,7 @@ export default function App() {
       { key: 'people', icon: <TeamOutlined />, label: '人员' },
       { key: 'map', icon: <EnvironmentOutlined />, label: '地图' },
       { key: 'sync', icon: <CloudSyncOutlined />, label: '同步队列' },
+      { key: 'settings', icon: <SettingOutlined />, label: '设置' },
     ];
     body = (
       <Layout className="app-layout">

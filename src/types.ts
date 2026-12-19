@@ -76,6 +76,8 @@ export interface Todo {
   start_date: string | null;
   progress: number | null;
   stage_id: string | null;
+  /** 挂在某个文件引用上的待办（文件待办） */
+  file_ref_id: string | null;
   sort_order: number;
   created_at: string;
   updated_at: string;
@@ -87,6 +89,8 @@ export interface TodoView extends Todo {
   project_color?: string | null;
   assignee_name?: string | null;
   stage_name?: string | null;
+  file_name?: string | null;
+  file_path?: string | null;
 }
 
 export interface Topic {
@@ -96,6 +100,8 @@ export interface Topic {
   name: string;
   shared: number;
   sort_order: number;
+  /** 1 = 该主题下的文件按顺序显示编号（一键编号） */
+  numbered: number;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -111,6 +117,8 @@ export interface FileRef {
   size: number;
   modified: number | null;
   fingerprint: string | null;
+  /** 同一主题下的显示顺序（拖动 / 上移下移 / 一键编号） */
+  sort_order: number;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -120,6 +128,22 @@ export interface CanvasMeta {
   colors: Record<string, string>;
   notes: Record<string, string>;
   positions: Record<string, { x: number; y: number }>;
+  /** 按类型收成列表的折叠状态：true = 收起；没有记录默认收起 */
+  collapsed: Record<string, boolean>;
+}
+
+// ---------------- 文件全文索引 ----------------
+
+export interface FileTextRecord {
+  ref_id: string;
+  project_id: string;
+  content: string;
+  status: 'ok' | 'empty' | 'unsupported' | 'error' | 'too_large';
+  message: string | null;
+  indexed_size: number | null;
+  indexed_modified: number | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface OutboxRow {

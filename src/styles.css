@@ -1119,6 +1119,41 @@ a {
   max-width: 100%;
 }
 
+/* 文件待办清单弹窗 */
+.mat-checklist {
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.mat-checklist-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 12.5px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.mat-checklist-row:last-child {
+  border-bottom: none;
+}
+
+.mat-checklist-row .mat-checklist-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mat-checklist-row .is-done {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
 .vg-section {
   margin-top: 22px;
 }
@@ -1726,6 +1761,103 @@ a {
   padding: 1px 5px;
   background: var(--accent-soft);
   color: var(--accent-strong);
+  white-space: nowrap;
+}
+
+.cv-badge.cv-badge-todo {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+:root[data-theme='dark'] .cv-badge.cv-badge-todo {
+  background: #422006;
+  color: #fbbf24;
+}
+
+.cv-node.cv-kind-group {
+  background: var(--panel);
+  border-style: dashed;
+  border-left-style: solid;
+  border-left-width: 3px;
+}
+
+.cv-group-arrow {
+  flex: none;
+  width: 12px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.cv-num {
+  display: inline-block;
+  min-width: 17px;
+  margin-right: 5px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+/* 画布属性面板：文件待办 / 分组文件列表 */
+.file-todo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.file-todo-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.file-todo-row .file-todo-title {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.file-todo-row.is-done .file-todo-title,
+.file-todo-row .file-todo-title.is-done {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.file-todo-empty {
+  font-size: 12px;
+}
+
+.group-item-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 220px;
+  overflow: auto;
+}
+
+.group-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  padding: 2px 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.group-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 

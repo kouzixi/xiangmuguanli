@@ -118,11 +118,10 @@ export async function exportBackup(): Promise<{ ok: boolean; canceled?: boolean;
   return desktop.dbExport(exportBytes());
 }
 
-/** 从备份文件导入并替换当前数据库（Electron 会弹打开对话框） */
-export async function importBackup(): Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }> {
-  const picked = await desktop.dbImport();
-  if (!picked.ok) return picked;
-  const bytes = picked.bytes;
+/** 用备份字节流替换当前数据库（校验 + 迁移 + 落盘） */
+export async function replaceWithBackupBytes(
+  bytes: Uint8Array,
+): Promise<{ ok: boolean; error?: string }> {
   if (!bytes || !bytes.length) return { ok: false, error: '备份文件为空' };
   const sql = await loadSqlJs();
   let next: Database;
@@ -147,7 +146,15 @@ export async function importBackup(): Promise<{ ok: boolean; canceled?: boolean;
   db = next;
   try { old?.close(); } catch { /* ignore */ }
   await persistNow();
-  return { ok: true, path: picked.path };
+  return { ok: true };
+}
+
+/** 从备份文件导入并替换当前数据库（Electron 会弹打开对话框） */
+export async function importBackup(): Promise<{ ok: boolean; canceled?: boolean; path?: string; error?: string }> {
+  const picked = await desktop.dbImport();
+  if (!picked.ok) return picked;
+  const r = await replaceWithBackupBytes(picked.bytes ?? new Uint8Array());
+  return r.ok ? { ok: true, path: picked.path } : { ok: false, path: picked.path, error: r.error };
 }
 
 export function schemaVersion(): number {

@@ -99,6 +99,13 @@ export default function TodosPage({ initialTodoId }: { initialTodoId?: string })
             {t.title}
           </div>
           {t.note ? <div className="todo-note">{t.note}</div> : null}
+          {t.file_ref_id && t.project_id ? (
+            <div className="todo-task-line">
+              <Tag color="orange" style={{ cursor: 'pointer' }} onClick={() => navigate(`/projects/${t.project_id}?tab=canvas&node=${encodeURIComponent('ref:' + t.file_ref_id)}`)}>
+                文件：{t.file_name ?? '已移除'}
+              </Tag>
+            </div>
+          ) : null}
           {t.progress != null ? (
             <div className="todo-task-line">
               <Tag color="purple">任务</Tag>

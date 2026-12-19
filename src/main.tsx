@@ -4,9 +4,17 @@ import '@xyflow/react/dist/style.css';
 import './styles.css';
 import App from './App';
 import * as repoApi from './db/repo';
+import * as fileIndexApi from './db/fileIndex';
+import * as databaseApi from './db/database';
+import { desktop as desktopApi } from './desktop';
 
 // 调试/自动化冒烟用：在控制台或测试脚本里可直接访问数据仓库
-(window as unknown as { __pk?: unknown }).__pk = { repo: repoApi };
+(window as unknown as { __pk?: unknown }).__pk = {
+  repo: repoApi,
+  fileIndex: fileIndexApi,
+  database: databaseApi,
+  desktop: desktopApi,
+};
 
 // 收集未捕获的渲染错误，开发/冒烟测试时便于排查
 const errs: string[] = [];

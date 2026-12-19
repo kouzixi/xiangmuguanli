@@ -18,8 +18,23 @@ export interface AppInfo {
   platform: string;
   dataDir: string;
   libraryDir?: string;
+  documentsDir?: string;
   dbPath: string;
   isDev: boolean;
+}
+
+export interface ExtractTextResult {
+  ok: boolean;
+  status: 'ok' | 'empty' | 'unsupported' | 'error' | 'too_large';
+  text: string;
+  message: string | null;
+}
+
+export interface BackupFileInfo {
+  name: string;
+  path: string;
+  size: number;
+  modified: number;
 }
 
 export interface UpdateStatus {
@@ -53,6 +68,14 @@ export interface DesktopBridge {
   importLibraryFile(): Promise<{ file_path: string; file_name: string; file_size: number; modified: number } | null>;
   openLibraryFile(relPath: string): Promise<{ ok: boolean; error: string | null }>;
   showLibraryFile(relPath: string): Promise<boolean>;
+  /** 提取文件正文（全文检索索引） */
+  extractText(p: string): Promise<ExtractTextResult>;
+  /** 数据备份：写到指定文件夹 / 列出备份文件 / 读取备份文件 */
+  backupWrite(dir: string, bytes: Uint8Array): Promise<{ ok: boolean; path?: string; error?: string }>;
+  backupList(dir: string): Promise<BackupFileInfo[]>;
+  backupRead(path: string): Promise<{ ok: boolean; bytes?: Uint8Array; error?: string }>;
+  libraryDir(): Promise<string>;
+  chooseLibraryDir(): Promise<{ ok: boolean; canceled?: boolean; dir?: string; copied?: number; error?: string }>;
 }
 
 declare global {

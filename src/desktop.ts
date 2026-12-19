@@ -24,7 +24,7 @@ const webFallback: DesktopBridge = {
   isElectron: false,
   async appInfo(): Promise<AppInfo> {
     return {
-      version: '2.0.1',
+      version: '2.1.0',
       name: '厦金大桥项目管理',
       electron: '',
       chrome: navigator.userAgent,
@@ -101,6 +101,24 @@ const webFallback: DesktopBridge = {
   },
   async showLibraryFile() {
     return false;
+  },
+  async extractText() {
+    return { ok: false, status: 'unsupported', text: '', message: '浏览器预览模式不支持建立文件全文索引' };
+  },
+  async backupWrite() {
+    return { ok: false, error: '浏览器预览模式不支持写入备份文件夹' };
+  },
+  async backupList() {
+    return [];
+  },
+  async backupRead() {
+    return { ok: false, error: '浏览器预览模式不支持读取备份文件' };
+  },
+  async libraryDir() {
+    return '';
+  },
+  async chooseLibraryDir() {
+    return { ok: false, canceled: true };
   },
 };
 

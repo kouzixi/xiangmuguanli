@@ -10,14 +10,18 @@ import {
   useEdgesState,
 } from '@xyflow/react';
 import type { Edge, Node, NodeProps, NodeTypes, ReactFlowInstance } from '@xyflow/react';
-import { App, Button, Dropdown, Empty, Input, Modal, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Checkbox, Dropdown, Empty, Input, Modal, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import {
   AimOutlined,
   ApartmentOutlined,
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  CheckSquareOutlined,
   DeleteOutlined,
   FileAddOutlined,
   FolderAddOutlined,
   LinkOutlined,
+  OrderedListOutlined,
   PlusOutlined,
   ReloadOutlined,
   RightOutlined,
@@ -25,21 +29,33 @@ import {
 } from '@ant-design/icons';
 import {
   addFileRef,
+  createFileTodo,
   createWebLink,
   deleteFileRef,
+  deleteTodo,
   deleteTopic,
   deleteWebLink,
+  fileTodoCounts,
   getCanvasMeta,
+  getLocalState,
   listFileRefs,
+  listFileTodos,
   listInheritedShared,
   listTopics,
   renameTopic,
+  reorderFileRefs,
+  renumberTopicFiles,
   resetCanvasPositions,
   setCanvasColor,
+  setCanvasCollapsed,
+  setCanvasCollapsedBatch,
   setCanvasNote,
   setCanvasPosition,
+  setLocalState,
+  setTopicNumbered,
   setTopicShared,
   createTopic,
+  toggleTodo,
   updateFileRef,
   updateWebLink,
   listWebLinks,
@@ -64,7 +80,8 @@ import PromptDialog from './PromptDialog';
 
 type CanvasNodeData = {
   nodeKey: string;
-  kind: 'project' | 'topic' | 'file' | 'link' | 'inbox' | 'sharedTopic' | 'sharedFile';
+  /** group = 按类型收成列表的分组节点 */
+  kind: 'project' | 'topic' | 'file' | 'link' | 'inbox' | 'sharedTopic' | 'sharedFile' | 'group';
   label: string;
   sublabel?: string;
   color: string;
@@ -78,6 +95,16 @@ type CanvasNodeData = {
   shared?: boolean;
   webLinkId?: string;
   url?: string;
+  /** 文件待办：未完成件数 / 全部件数 */
+  openTodos?: number;
+  totalTodos?: number;
+  /** 一键编号显示的序号（从 1 开始） */
+  numbered?: number | null;
+  /** 分组节点：所属父节点 key / 文件类型 / 文件数 / 是否收起 */
+  parentKey?: string;
+  catKey?: string;
+  itemCount?: number;
+  collapsed?: boolean;
   /** 大纲搜索时：非匹配节点变淡 */
   dimmed?: boolean;
   /** 大纲搜索时：匹配节点高亮 */
@@ -89,13 +116,24 @@ type CanvasFlowNode = Node<CanvasNodeData, 'canvas'>;
 function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
   return (
     <div
-      className={cn('cv-node', `cv-kind-${data.kind}`, selected && 'is-selected', data.dimmed && 'is-dim', data.hit && 'is-hit')}
+      className={cn(
+        'cv-node',
+        `cv-kind-${data.kind}`,
+        selected && 'is-selected',
+        data.dimmed && 'is-dim',
+        data.hit && 'is-hit',
+      )}
       style={{ ['--node-color' as string]: data.color } as React.CSSProperties}
     >
       <Handle type="target" position={Position.Left} className="cv-handle" isConnectable={false} />
-      <span className="cv-dot" style={{ background: data.color }} />
+      {data.kind === 'group' ? (
+        <span className="cv-group-arrow">{data.collapsed ? '▸' : '▾'}</span>
+      ) : (
+        <span className="cv-dot" style={{ background: data.color }} />
+      )}
       <div className="cv-text">
         <div className="cv-title" title={data.label}>
+          {data.numbered != null ? <span className="cv-num">{data.numbered}</span> : null}
           {data.label}
         </div>
         {data.sublabel ? (
@@ -104,7 +142,9 @@ function CanvasNodeView({ data, selected }: NodeProps<CanvasFlowNode>) {
           </div>
         ) : null}
       </div>
-      {data.badge ? <span className="cv-badge">{data.badge}</span> : null}
+      {data.badge ? (
+        <span className={cn('cv-badge', data.openTodos ? 'cv-badge-todo' : null)}>{data.badge}</span>
+      ) : null}
       <Handle type="source" position={Position.Right} className="cv-handle" isConnectable={false} />
     </div>
   );
@@ -123,6 +163,7 @@ interface CanvasData {
   inheritedTopics: Topic[];
   inheritedRefs: FileRef[];
   meta: CanvasMeta;
+  todoCounts: Record<string, { open: number; total: number }>;
 }
 
 function loadCanvasData(projectId: string): CanvasData {
@@ -134,11 +175,15 @@ function loadCanvasData(projectId: string): CanvasData {
     inheritedTopics: inherited.topics,
     inheritedRefs: inherited.refs,
     meta: getCanvasMeta(projectId),
+    todoCounts: fileTodoCounts(projectId),
   };
 }
 
 const GAP_X = 300;
 const GAP_Y = 74;
+
+/** 一个文件夹下的文件超过这个数量，就按类型收成列表节点，避免画布被拉得很长 */
+export const GROUP_MIN = 6;
 
 const KIND_LABEL: Record<CanvasNodeData['kind'], string> = {
   project: '项目',
@@ -148,7 +193,33 @@ const KIND_LABEL: Record<CanvasNodeData['kind'], string> = {
   inbox: '收集箱',
   sharedTopic: '公共主题',
   sharedFile: '公共文件',
+  group: '文件列表',
 };
+
+// ---------------- 文件类型分类（按类型收成列表用） ----------------
+
+const CATEGORY_ORDER = ['pdf', 'cad', 'doc', 'sheet', 'ppt', 'image', 'text', 'media', 'archive', 'other'];
+
+export function fileCategory(name: string): { key: string; label: string } {
+  const idx = name.lastIndexOf('.');
+  const ext = idx >= 0 ? name.slice(idx + 1).toLowerCase() : '';
+  if (ext === 'pdf') return { key: 'pdf', label: 'PDF' };
+  if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'ico', 'avif', 'tif', 'tiff', 'heic'].includes(ext)) {
+    return { key: 'image', label: '图片' };
+  }
+  if (['dwg', 'dxf', 'rvt', 'skp', 'stp', 'step', 'igs', 'iges', 'ifc'].includes(ext)) return { key: 'cad', label: 'CAD 图纸' };
+  if (['doc', 'docx', 'wps', 'rtf', 'odt'].includes(ext)) return { key: 'doc', label: 'Word 文档' };
+  if (['xls', 'xlsx', 'csv', 'et', 'ods', 'tsv'].includes(ext)) return { key: 'sheet', label: '表格' };
+  if (['ppt', 'pptx', 'dps', 'odp'].includes(ext)) return { key: 'ppt', label: 'PPT' };
+  if (['mp4', 'mov', 'avi', 'mkv', 'wmv', 'flv', 'webm', 'mp3', 'wav', 'm4a', 'flac'].includes(ext)) {
+    return { key: 'media', label: '音视频' };
+  }
+  if (['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz'].includes(ext)) return { key: 'archive', label: '压缩包' };
+  if (['txt', 'md', 'markdown', 'json', 'xml', 'log', 'yaml', 'yml', 'ini'].includes(ext)) {
+    return { key: 'text', label: '文本' };
+  }
+  return { key: 'other', label: '其他' };
+}
 
 interface TmpNode {
   key: string;
@@ -162,15 +233,25 @@ interface BuiltCanvas {
   nodes: CanvasFlowNode[];
   edges: Edge[];
   positions: Record<string, { x: number; y: number }>;
+  /** 所有「按类型收成列表」分组节点的 key（用于展开全部 / 收成列表） */
+  groupKeys: string[];
 }
 
-function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
+export type CanvasGroupMode = 'list' | 'expanded' | 'flat';
+
+function buildCanvas(
+  project: ProjectView,
+  data: CanvasData,
+  opts: { groupMode: CanvasGroupMode; expandAll: boolean },
+): BuiltCanvas {
   const { topics, refs, links, inheritedTopics, inheritedRefs, meta } = data;
   const tmpMap = new Map<string, TmpNode>();
   const edges: Edge[] = [];
+  const groupKeys = new Set<string>();
 
   const makeEdge = (p: TmpNode, c: TmpNode): Edge => {
     const sharedTarget = c.key.startsWith('shared:');
+    const isGroup = c.key.startsWith('group:');
     return {
       id: `e:${p.key}>${c.key}`,
       source: p.key,
@@ -179,7 +260,7 @@ function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
       selectable: false,
       focusable: false,
       style: {
-        stroke: sharedTarget ? '#94a3b8' : '#c7d2e0',
+        stroke: sharedTarget ? '#94a3b8' : isGroup ? '#d5dde9' : '#c7d2e0',
         strokeWidth: 1.6,
         strokeDasharray: sharedTarget ? '5 4' : undefined,
       },
@@ -216,11 +297,23 @@ function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
   };
   tmpMap.set('project', rootTmp);
 
-  const addRef = (r: FileRef, parent: TmpNode, depth: number, parentColor: string, shared: boolean) => {
+  const addRef = (
+    r: FileRef,
+    parent: TmpNode,
+    depth: number,
+    parentColor: string,
+    shared: boolean,
+    numbered?: number | null,
+  ) => {
     const key = shared ? `shared:ref:${r.id}` : `ref:${r.id}`;
     const color = meta.colors[key] ?? parentColor;
     const note = meta.notes[key];
+    const tc = data.todoCounts[r.id];
+    const openTodos = shared ? 0 : tc?.open ?? 0;
     const sub = (r.is_dir ? '文件夹' : formatBytes(r.size)) + (shared ? ' · 公共资料' : '');
+    let badge: string | undefined;
+    if (openTodos > 0) badge = `待办 ${openTodos}`;
+    else if (shared) badge = '公共';
     const tmp: TmpNode = {
       key,
       depth,
@@ -238,19 +331,100 @@ function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
           label: r.name,
           sublabel: note || sub,
           color,
-          badge: shared ? '公共' : undefined,
+          badge,
           refId: r.id,
           path: r.path,
           size: r.size,
           modified: r.modified,
           isDir: !!r.is_dir,
           shared,
+          openTodos,
+          totalTodos: tc?.total ?? 0,
+          numbered: numbered ?? null,
         },
       },
     };
     link(parent, tmp);
   };
 
+  /**
+   * 添加一批文件引用：
+   * - 文件数量 >= GROUP_MIN 且不是平铺模式时，按类型收成列表节点（可展开 / 收起）
+   * - 否则每个文件一个节点
+   */
+  const addRefChildren = (
+    parent: TmpNode,
+    depth: number,
+    parentColor: string,
+    list: FileRef[],
+    shared: boolean,
+    numberedMap?: Map<string, number> | null,
+  ) => {
+    if (list.length === 0) return;
+    const grouping = opts.groupMode !== 'flat' && list.length >= GROUP_MIN;
+    if (!grouping) {
+      for (const r of list) addRef(r, parent, depth, parentColor, shared, numberedMap?.get(r.id) ?? null);
+      return;
+    }
+    const buckets = new Map<string, { label: string; items: FileRef[] }>();
+    for (const r of list) {
+      const cat = fileCategory(r.name);
+      const b = buckets.get(cat.key) ?? { label: cat.label, items: [] };
+      b.items.push(r);
+      buckets.set(cat.key, b);
+    }
+    const orderedCats = CATEGORY_ORDER.filter((k) => buckets.has(k));
+    const rest = [...buckets.keys()].filter((k) => !CATEGORY_ORDER.includes(k));
+    for (const catKey of [...orderedCats, ...rest]) {
+      const b = buckets.get(catKey);
+      if (!b) continue;
+      // 只有 1 个文件的类型不单独收成列表，直接展开，避免一堆单文件列表节点
+      if (b.items.length === 1) {
+        const r = b.items[0];
+        addRef(r, parent, depth, parentColor, shared, numberedMap?.get(r.id) ?? null);
+        continue;
+      }
+      const gKey = `group:${parent.key}:${catKey}`;
+      groupKeys.add(gKey);
+      const gColor = meta.colors[gKey] ?? parentColor;
+      const stored = meta.collapsed[gKey];
+      // list 模式默认收起（只有显式 stored === false 才展开）；expanded / 搜索 / 只看待办时强制展开
+      const collapsed = opts.expandAll || opts.groupMode === 'expanded' ? false : stored === undefined ? true : stored;
+      const names = b.items
+        .slice(0, 3)
+        .map((x) => x.name)
+        .join('、');
+      const gTmp: TmpNode = {
+        key: gKey,
+        depth,
+        children: [],
+        y: 0,
+        node: {
+          id: gKey,
+          type: 'canvas',
+          position: { x: 0, y: 0 },
+          sourcePosition: Position.Right,
+          targetPosition: Position.Left,
+          data: {
+            nodeKey: gKey,
+            kind: 'group',
+            label: `${b.label} · ${b.items.length} 项`,
+            sublabel: collapsed ? `收起：${names}${b.items.length > 3 ? ' 等' : ''}` : `${b.items.length} 个文件`,
+            color: gColor,
+            badge: collapsed ? String(b.items.length) : '已展开',
+            parentKey: parent.key,
+            catKey,
+            itemCount: b.items.length,
+            collapsed,
+          },
+        },
+      };
+      link(parent, gTmp);
+      if (!collapsed) {
+        for (const r of b.items) addRef(r, gTmp, depth + 1, gColor, shared, numberedMap?.get(r.id) ?? null);
+      }
+    }
+  };
 
   const addLink = (w: WebLink, parent: TmpNode, depth: number, parentColor: string) => {
     const key = `link:${w.id}`;
@@ -304,6 +478,7 @@ function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
       const color = meta.colors[key] ?? '#64748b';
       const kids = sharedChildren.get(t.id) ?? [];
       const krefs = sharedRefsByTopic.get(t.id) ?? [];
+      const numberedMap = t.numbered === 1 ? new Map(krefs.map((r, i) => [r.id, i + 1] as const)) : null;
       const tmp: TmpNode = {
         key,
         depth,
@@ -329,7 +504,7 @@ function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
       };
       link(parent, tmp);
       for (const c of kids) addSharedTopic(c, tmp, depth + 1);
-      for (const r of krefs) addRef(r, tmp, depth + 1, color, true);
+      addRefChildren(tmp, depth + 1, color, krefs, true, numberedMap);
     };
     for (const t of sharedChildren.get(null) ?? []) addSharedTopic(t, rootTmp, 1);
   }
@@ -365,6 +540,7 @@ function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
     const krefs = ownRefsByTopic.get(t.id) ?? [];
     const klinks = ownLinksByTopic.get(t.id) ?? [];
     const note = meta.notes[key];
+    const numberedMap = t.numbered === 1 ? new Map(krefs.map((r, i) => [r.id, i + 1] as const)) : null;
     const tmp: TmpNode = {
       key,
       depth,
@@ -382,14 +558,14 @@ function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
           label: t.name,
           sublabel: note || `${kids.length + krefs.length + klinks.length} 项内容`,
           color,
-          badge: t.shared ? '公共' : undefined,
+          badge: t.shared ? '公共' : t.numbered ? '已编号' : undefined,
           topicId: t.id,
         },
       },
     };
     link(parent, tmp);
     for (const c of kids) addOwnTopic(c, tmp, depth + 1);
-    for (const r of krefs) addRef(r, tmp, depth + 1, color, false);
+    addRefChildren(tmp, depth + 1, color, krefs, false, numberedMap);
     for (const w of klinks) addLink(w, tmp, depth + 1, color);
   };
   for (const t of ownChildren.get(null) ?? []) addOwnTopic(t, rootTmp, 1);
@@ -422,7 +598,7 @@ function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
       },
     };
     link(rootTmp, inboxTmp);
-    for (const r of inboxRefs) addRef(r, inboxTmp, 2, inboxColor, false);
+    addRefChildren(inboxTmp, 2, inboxColor, inboxRefs, false, null);
     for (const w of inboxLinks) addLink(w, inboxTmp, 2, inboxColor);
   }
 
@@ -430,7 +606,6 @@ function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
   let cursorY = 0;
   const layout = (t: TmpNode): void => {
     const x = t.depth * GAP_X;
-    // 先把 x 暂存在 y 之外，用节点位置字段暂存
     (t as TmpNode & { _x: number })._x = x;
     if (t.children.length === 0) {
       t.y = cursorY;
@@ -463,7 +638,7 @@ function buildCanvas(project: ProjectView, data: CanvasData): BuiltCanvas {
     for (const c of t.children) walk(c);
   };
   walk(rootTmp);
-  return { nodes: ordered, edges, positions };
+  return { nodes: ordered, edges, positions, groupKeys: [...groupKeys] };
 }
 
 // ------------------------------------------------------------
@@ -480,16 +655,23 @@ export default function CanvasView({
   const { rev, bump, theme } = useApp();
   const { message, modal } = App.useApp();
 
-  const data = useMemo<CanvasData>(() => loadCanvasData(project.id), [project.id, rev]);
-  const built = useMemo<BuiltCanvas>(() => buildCanvas(project, data), [project, data]);
-  const positionsRef = useRef(built.positions);
-  positionsRef.current = built.positions;
-
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [outlineQ, setOutlineQ] = useState('');
+  const [onlyTodoFiles, setOnlyTodoFiles] = useState(false);
+  const [groupMode, setGroupModeState] = useState<CanvasGroupMode>(() => {
+    try {
+      const v = getLocalState('canvas_group_mode');
+      if (v === 'expanded' || v === 'flat' || v === 'list') return v;
+    } catch {
+      /* ignore */
+    }
+    return 'list';
+  });
   const [rf, setRf] = useState<ReactFlowInstance<CanvasFlowNode, Edge> | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<CanvasFlowNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+
+  const data = useMemo<CanvasData>(() => loadCanvasData(project.id), [project.id, rev]);
 
   // 大纲搜索：在主题名称、文件名 / 路径、节点备注里找；匹配的节点在画布上高亮，其余变淡
   const hasQuery = outlineQ.trim().length > 0;
@@ -523,18 +705,68 @@ export default function CanvasView({
     return keys;
   }, [outlineQ, data, project.name]);
 
+  // 分组模式：list 按类型收成列表（默认收起）· expanded 按类型分组但展开 · flat 平铺全部文件
+  const built = useMemo<BuiltCanvas>(
+    () => buildCanvas(project, data, { groupMode, expandAll: hasQuery || onlyTodoFiles }),
+    [project, data, groupMode, hasQuery, onlyTodoFiles],
+  );
+  const positionsRef = useRef(built.positions);
+  positionsRef.current = built.positions;
+
+  const setGroupMode = (m: CanvasGroupMode) => {
+    setGroupModeState(m);
+    try {
+      setLocalState('canvas_group_mode', m);
+    } catch {
+      /* ignore */
+    }
+    if (m === 'list') {
+      try {
+        const keys = built.groupKeys.length
+          ? built.groupKeys
+          : buildCanvas(project, data, { groupMode: 'list', expandAll: false }).groupKeys;
+        setCanvasCollapsedBatch(project.id, keys, true);
+      } catch {
+        /* ignore */
+      }
+    }
+    bump();
+  };
+
+  const toggleGroup = (key: string, collapsed: boolean) => {
+    if (groupMode === 'expanded') {
+      // 从「展开全部」切到分组折叠模式：其他分组保持展开，只收起 / 展开当前这一组
+      const keys = built.groupKeys.length
+        ? built.groupKeys
+        : buildCanvas(project, data, { groupMode: 'list', expandAll: false }).groupKeys;
+      for (const k of keys) setCanvasCollapsed(project.id, k, k === key ? collapsed : false);
+      setGroupModeState('list');
+      try {
+        setLocalState('canvas_group_mode', 'list');
+      } catch {
+        /* ignore */
+      }
+      bump();
+      return;
+    }
+    setCanvasCollapsed(project.id, key, collapsed);
+    bump();
+  };
+
   const flowNodes = useMemo(
     () =>
-      built.nodes.map((n) => ({
-        ...n,
-        selected: n.id === selectedKey,
-        data: {
-          ...n.data,
-          dimmed: hasQuery && !matchKeys.has(n.id),
-          hit: hasQuery && matchKeys.has(n.id),
-        },
-      })),
-    [built, selectedKey, hasQuery, matchKeys],
+      built.nodes.map((n) => {
+        const isFileNode = n.data.kind === 'file' || n.data.kind === 'sharedFile';
+        const needOk = !onlyTodoFiles || (isFileNode && (n.data.openTodos ?? 0) > 0);
+        const dimmed = (hasQuery && !matchKeys.has(n.id)) || (onlyTodoFiles && !needOk);
+        const hit = (hasQuery && matchKeys.has(n.id)) || (onlyTodoFiles && needOk && isFileNode);
+        return {
+          ...n,
+          selected: n.id === selectedKey,
+          data: { ...n.data, dimmed, hit },
+        };
+      }),
+    [built, selectedKey, hasQuery, matchKeys, onlyTodoFiles],
   );
 
   useEffect(() => {
@@ -565,6 +797,44 @@ export default function CanvasView({
     [sel, data.links],
   );
   const selectedTopicId = sel && sel.kind === 'topic' && sel.topicId ? sel.topicId : null;
+
+  const fileTodos = useMemo(
+    () => (selRef ? listFileTodos(project.id, selRef.id) : []),
+    [selRef, project.id, rev],
+  );
+  const selRefSiblings = useMemo(
+    () => (selRef ? data.refs.filter((r) => (r.topic_id ?? null) === (selRef.topic_id ?? null)) : []),
+    [selRef, data.refs],
+  );
+  const selRefIndex = selRef ? selRefSiblings.findIndex((r) => r.id === selRef.id) : -1;
+
+  const moveRef = (ref: FileRef, dir: -1 | 1) => {
+    const siblings = data.refs.filter((r) => (r.topic_id ?? null) === (ref.topic_id ?? null));
+    const idx = siblings.findIndex((r) => r.id === ref.id);
+    const swap = idx + dir;
+    if (idx < 0 || swap < 0 || swap >= siblings.length) return;
+    const ids = siblings.map((r) => r.id);
+    const a = ids[idx];
+    ids[idx] = ids[swap];
+    ids[swap] = a;
+    reorderFileRefs(ids);
+    bump();
+  };
+
+  const selGroupItems = useMemo(() => {
+    if (!sel || sel.kind !== 'group' || !sel.parentKey) return [];
+    let pool: FileRef[] = [];
+    if (sel.parentKey === 'inbox') {
+      pool = data.refs.filter((r) => !r.topic_id || !data.topics.some((t) => t.id === r.topic_id));
+    } else if (sel.parentKey.startsWith('topic:')) {
+      const tid = sel.parentKey.slice('topic:'.length);
+      pool = data.refs.filter((r) => r.topic_id === tid);
+    } else if (sel.parentKey.startsWith('shared:topic:')) {
+      const tid = sel.parentKey.slice('shared:topic:'.length);
+      pool = data.inheritedRefs.filter((r) => r.topic_id === tid);
+    }
+    return pool.filter((r) => fileCategory(r.name).key === sel.catKey);
+  }, [sel, data]);
 
   // ---- 右侧属性面板的本地草稿 ----
   const [topicName, setTopicName] = useState('');
@@ -616,12 +886,39 @@ export default function CanvasView({
   // ---- 弹窗状态 ----
   const [prompt, setPrompt] = useState<{
     open: boolean;
-    mode: 'newTopic' | 'childTopic' | 'renameTopic';
+    mode: 'newTopic' | 'childTopic' | 'renameTopic' | 'fileTodo';
     title: string;
     defaultValue: string;
     parentId?: string | null;
     topicId?: string;
+    refId?: string;
   }>({ open: false, mode: 'newTopic', title: '', defaultValue: '' });
+
+  const openFileTodoPrompt = (ref: FileRef) => {
+    setPrompt({ open: true, mode: 'fileTodo', title: `给「${ref.name}」记一件待办`, defaultValue: '', refId: ref.id });
+  };
+
+  // 快捷键：T = 给选中的文件记待办；Shift+T = 只看要做的文件
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key !== 't' && e.key !== 'T') return;
+      if (e.shiftKey) {
+        e.preventDefault();
+        setOnlyTodoFiles((v) => !v);
+        return;
+      }
+      if (selRef) {
+        e.preventDefault();
+        openFileTodoPrompt(selRef);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selRef]);
 
   const openNewTopic = (parentId: string | null) => {
     setPrompt({
@@ -644,6 +941,9 @@ export default function CanvasView({
       createTopic(project.id, prompt.parentId ?? null, value);
     } else if (prompt.mode === 'renameTopic' && prompt.topicId) {
       renameTopic(prompt.topicId, value);
+    } else if (prompt.mode === 'fileTodo' && prompt.refId) {
+      createFileTodo(project.id, prompt.refId, value);
+      message.success('文件待办已添加');
     }
     setPrompt((p) => ({ ...p, open: false }));
     bump();
@@ -979,8 +1279,30 @@ export default function CanvasView({
             >
               适应视图
             </Button>
+            <Segmented
+              size="small"
+              value={groupMode}
+              onChange={(v) => setGroupMode(v as CanvasGroupMode)}
+              options={[
+                { value: 'list', label: <Tooltip title="文件多的主题按类型收成列表，画布不再拉得很长">收成列表</Tooltip> },
+                { value: 'expanded', label: <Tooltip title="按类型分组，全部展开">展开全部文件</Tooltip> },
+                { value: 'flat', label: <Tooltip title="不分组，每个文件一个节点">平铺</Tooltip> },
+              ]}
+            />
+            <Tooltip title="只看有未完成待办的文件（Shift+T）">
+              <Button
+                size="small"
+                type={onlyTodoFiles ? 'primary' : 'default'}
+                icon={<CheckSquareOutlined />}
+                onClick={() => setOnlyTodoFiles((v) => !v)}
+              >
+                只看要做的
+              </Button>
+            </Tooltip>
           </Space>
-          <span className="cv-toolbar-hint">拖拽节点可调整位置 · 点击节点编辑属性</span>
+          <span className="cv-toolbar-hint">
+            拖拽节点可调整位置 · 选中文件按 T 记待办 · Shift+T 只看要做的
+          </span>
         </div>
         <div className="cv-flow">
           <ReactFlow
@@ -998,6 +1320,10 @@ export default function CanvasView({
             nodesConnectable={false}
             deleteKeyCode={null}
             onNodeClick={(_e, node) => setSelectedKey(node.id)}
+            onNodeDoubleClick={(_e, node) => {
+              const d = node.data as CanvasNodeData;
+              if (d.kind === 'group') toggleGroup(d.nodeKey, !(d.collapsed ?? false));
+            }}
             onNodeDragStop={(_e, node) => {
               setCanvasPosition(project.id, node.id, Math.round(node.position.x), Math.round(node.position.y));
               bump();
@@ -1139,6 +1465,28 @@ export default function CanvasView({
                   <Button block icon={<FileAddOutlined />} onClick={() => void addFilesTo(selTopic.id, 'files')}>
                     添加文件到此主题
                   </Button>
+                  <Button
+                    block
+                    icon={<OrderedListOutlined />}
+                    onClick={() => {
+                      const n = renumberTopicFiles(project.id, selTopic.id);
+                      bump();
+                      message.success(`已按当前顺序给 ${n} 个文件编号`);
+                    }}
+                  >
+                    一键编号（按当前顺序）
+                  </Button>
+                  {selTopic.numbered === 1 ? (
+                    <Button
+                      block
+                      onClick={() => {
+                        setTopicNumbered(selTopic.id, false);
+                        bump();
+                      }}
+                    >
+                      取消编号
+                    </Button>
+                  ) : null}
                   <Button block onClick={() => openRenameTopic(selTopic)}>
                     重命名
                   </Button>
@@ -1211,7 +1559,67 @@ export default function CanvasView({
                     placeholder="这份文档是做什么用的…"
                   />
                 </div>
+
+                <div className="cv-field">
+                  <label>
+                    显示顺序{selRefIndex >= 0 ? `（第 ${selRefIndex + 1} / ${selRefSiblings.length}）` : ''}
+                  </label>
+                  <Space size={6}>
+                    <Button
+                      size="small"
+                      icon={<ArrowUpOutlined />}
+                      disabled={selRefIndex <= 0}
+                      onClick={() => moveRef(selRef, -1)}
+                    >
+                      上移
+                    </Button>
+                    <Button
+                      size="small"
+                      icon={<ArrowDownOutlined />}
+                      disabled={selRefIndex < 0 || selRefIndex >= selRefSiblings.length - 1}
+                      onClick={() => moveRef(selRef, 1)}
+                    >
+                      下移
+                    </Button>
+                  </Space>
+                </div>
+
+                <div className="cv-field">
+                  <label>文件待办（选中文件后按 T 快速添加）</label>
+                  <div className="file-todo-list">
+                    {fileTodos.map((t) => (
+                      <div key={t.id} className={cn('file-todo-row', !!t.done && 'is-done')}>
+                        <Checkbox
+                          checked={!!t.done}
+                          onChange={(e) => {
+                            toggleTodo(t.id, e.target.checked);
+                            bump();
+                          }}
+                        />
+                        <span className="file-todo-title">{t.title}</span>
+                        <button
+                          type="button"
+                          className="icon-btn icon-danger"
+                          title="删除待办"
+                          onClick={() => {
+                            deleteTodo(t.id);
+                            bump();
+                          }}
+                        >
+                          <DeleteOutlined />
+                        </button>
+                      </div>
+                    ))}
+                    {fileTodos.length === 0 && (
+                      <div className="cv-muted file-todo-empty">还没有待办，按 T 记一件</div>
+                    )}
+                  </div>
+                </div>
+
                 <div className="cv-actions">
+                  <Button block icon={<CheckSquareOutlined />} onClick={() => openFileTodoPrompt(selRef)}>
+                    记一件待办（T）
+                  </Button>
                   <Button block icon={<RightOutlined />} onClick={() => void openPath(selRef.path)}>
                     打开文件
                   </Button>
@@ -1227,6 +1635,32 @@ export default function CanvasView({
                   <Button block danger icon={<DeleteOutlined />} onClick={() => confirmDeleteRef(selRef)}>
                     移除引用
                   </Button>
+                </div>
+              </>
+            )}
+
+            {/* ---------- 按类型收成列表的分组节点 ---------- */}
+            {sel.kind === 'group' && (
+              <>
+                <div className="cv-props-title">{sel.label}</div>
+                <p className="cv-muted">
+                  这个主题下的文件较多，已按类型收成列表。双击节点或点下方按钮展开 / 收起；展开后可以逐个查看文件。
+                </p>
+                <div className="cv-actions">
+                  <Button block onClick={() => toggleGroup(sel.nodeKey, !(sel.collapsed ?? false))}>
+                    {sel.collapsed ? `展开这 ${selGroupItems.length} 个文件` : '收成列表'}
+                  </Button>
+                </div>
+                <div className="cv-field">
+                  <label>包含的文件</label>
+                  <div className="group-item-list">
+                    {selGroupItems.map((r) => (
+                      <div key={r.id} className="group-item-row" title={r.path}>
+                        <span className="group-item-name">{r.name}</span>
+                        <span className="cv-muted">{r.is_dir ? '文件夹' : formatBytes(r.size)}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </>
             )}
@@ -1434,7 +1868,8 @@ export default function CanvasView({
         open={prompt.open}
         title={prompt.title}
         defaultValue={prompt.defaultValue}
-        placeholder="输入主题名称"
+        placeholder={prompt.mode === 'fileTodo' ? '要办的事，例如：核对这条图纸的编号与版本' : '输入主题名称'}
+        okText={prompt.mode === 'fileTodo' ? '记下待办' : undefined}
         onCancel={() => setPrompt((p) => ({ ...p, open: false }))}
         onOk={onPromptOk}
       />

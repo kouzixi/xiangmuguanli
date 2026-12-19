@@ -500,4 +500,43 @@ CREATE INDEX idx_web_links_project ON web_links(project_id);
   );
 }
 
-export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4()];
+function v5(): string {
+  const core = `
+-- ============ 文件全文索引（本机派生缓存，不参与云同步，重建即可） ============
+CREATE TABLE file_texts (
+  ref_id           TEXT PRIMARY KEY,
+  project_id       TEXT NOT NULL,
+  content          TEXT NOT NULL DEFAULT '',
+  status           TEXT NOT NULL DEFAULT 'ok',   -- ok / empty / unsupported / error / too_large
+  message          TEXT,
+  indexed_size     INTEGER,
+  indexed_modified INTEGER,
+  created_at       TEXT NOT NULL,
+  updated_at       TEXT NOT NULL
+);
+CREATE INDEX idx_file_texts_project ON file_texts(project_id);
+
+-- ============ 文件待办：待办直接挂在某个文件引用上 ============
+ALTER TABLE todos ADD COLUMN file_ref_id TEXT;
+CREATE INDEX idx_todos_file_ref ON todos(file_ref_id);
+
+-- ============ 画布：文件排序 / 一键编号 ============
+ALTER TABLE file_refs ADD COLUMN sort_order REAL NOT NULL DEFAULT 0;
+ALTER TABLE topics ADD COLUMN numbered INTEGER NOT NULL DEFAULT 0;
+
+-- ============ 画布：按类型收成列表的折叠状态 ============
+CREATE TABLE canvas_collapsed (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL REFERENCES projects(id),
+  node_key    TEXT NOT NULL,
+  collapsed   INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL,
+  deleted_at  TEXT
+);
+CREATE UNIQUE INDEX idx_canvas_collapsed_node ON canvas_collapsed(project_id, node_key);
+`;
+  return core + '\n-- 同步触发器（画布折叠）\n' + syncTriggers('canvas_collapsed');
+}
+
+export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5()];

@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Empty, Input, Popconfirm, Select, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Checkbox, Empty, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
   ApartmentOutlined,
+  ArrowDownOutlined,
+  ArrowUpOutlined,
+  CheckSquareOutlined,
   DeleteOutlined,
   EyeOutlined,
   FileAddOutlined,
@@ -14,22 +17,32 @@ import {
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
+  SyncOutlined,
 } from '@ant-design/icons';
 import { useApp } from '../../app-context';
 import {
   addVersionMember,
+  createFileTodo,
   createVersionGroup,
   deleteFileRef,
+  deleteTodo,
   deleteVersionGroup,
+  fileTodoCounts,
   getCanvasMeta,
   listFileRefs,
+  listFileTexts,
   listInheritedShared,
+  listTodos,
   listTopics,
   listVersionGroups,
   removeVersionMember,
   renameVersionGroup,
+  reorderFileRefs,
   setVersionMemberStatus,
+  snippetAround,
+  toggleTodo,
 } from '../../db/repo';
+import { indexProjectFiles } from '../../db/fileIndex';
 import { addPickedRefs, applyRelink } from '../../db/fileOps';
 import type { FileRef, ProjectView, VersionGroup } from '../../types';
 import { formatBytes, formatDateTime } from '../../utils';
@@ -48,6 +61,10 @@ interface MatRow {
   topicLabel: string;
   note: string;
   nodeKey: string;
+  /** 未完成的文件待办数 */
+  openTodos: number;
+  /** 全文索引正文（无索引为空字符串） */
+  content: string;
 }
 
 export default function MaterialsTab({ project }: Props) {
@@ -59,9 +76,28 @@ export default function MaterialsTab({ project }: Props) {
   const inherited = useMemo(() => listInheritedShared(project.id), [project.id, rev]);
   const meta = useMemo(() => getCanvasMeta(project.id), [project.id, rev]);
   const groups = useMemo(() => listVersionGroups(project.id), [project.id, rev]);
+  const todoCounts = useMemo(() => fileTodoCounts(project.id), [project.id, rev]);
+  const allTodos = useMemo(() => listTodos({ projectId: project.id }).filter((t) => !!t.file_ref_id), [project.id, rev]);
+  const textRecords = useMemo(() => listFileTexts(project.id), [project.id, rev]);
+  const textMap = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const t of textRecords) {
+      if (t.status === 'ok' && t.content) m.set(t.ref_id, t.content);
+    }
+    return m;
+  }, [textRecords]);
 
   const [q, setQ] = useState('');
   const [topicF, setTopicF] = useState<string>('all');
+  const [onlyTodo, setOnlyTodo] = useState(false);
+  const [indexing, setIndexing] = useState(false);
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [checkSel, setCheckSel] = useState<Record<string, boolean>>({});
+  const [batchTitle, setBatchTitle] = useState('');
+  const [todoPrompt, setTodoPrompt] = useState<{ open: boolean; refId?: string; title: string }>({
+    open: false,
+    title: '',
+  });
   const [existsMap, setExistsMap] = useState<Record<string, boolean>>({});
   const [checkTick, setCheckTick] = useState(0);
   const [preview, setPreview] = useState<{ open: boolean; path: string; name: string }>({
@@ -69,6 +105,26 @@ export default function MaterialsTab({ project }: Props) {
     path: '',
     name: '',
   });
+
+  // 进入资料页时自动在后台为本项目的文件建立 / 更新全文索引（只处理新增或改过的文件）
+  useEffect(() => {
+    if (!desktop.isElectron) return;
+    let alive = true;
+    setIndexing(true);
+    indexProjectFiles(project.id)
+      .then((s) => {
+        if (!alive) return;
+        setIndexing(false);
+        if (s.indexed > 0) bump();
+      })
+      .catch(() => {
+        if (alive) setIndexing(false);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id, desktop]);
 
   // 自动检查本项目文件是否还在原路径（Electron 下可用）
   useEffect(() => {
@@ -105,6 +161,8 @@ export default function MaterialsTab({ project }: Props) {
       topicLabel: r.topic_id ? topicMap.get(r.topic_id)?.name ?? '未知主题' : '收集箱（未分类）',
       note: meta.notes[`ref:${r.id}`] ?? '',
       nodeKey: `ref:${r.id}`,
+      openTodos: todoCounts[r.id]?.open ?? 0,
+      content: textMap.get(r.id) ?? '',
     }));
     const inhTopicMap = new Map(inherited.topics.map((t) => [t.id, t] as const));
     const inh: MatRow[] = inherited.refs.map((r) => ({
@@ -115,9 +173,11 @@ export default function MaterialsTab({ project }: Props) {
       topicLabel: `${r.topic_id ? inhTopicMap.get(r.topic_id)?.name ?? '公共主题' : '公共资料'} · 主体在主项目`,
       note: meta.notes[`shared:ref:${r.id}`] ?? '',
       nodeKey: `shared:ref:${r.id}`,
+      openTodos: 0,
+      content: '',
     }));
     return [...own, ...inh];
-  }, [ownRefs, inherited, meta, topics]);
+  }, [ownRefs, inherited, meta, topics, todoCounts, textMap]);
 
   const filtered = useMemo<MatRow[]>(() => {
     const s = q.trim().toLowerCase();
@@ -127,15 +187,74 @@ export default function MaterialsTab({ project }: Props) {
       if (topicF.startsWith('topic:') && (r.shared || r.topicId !== topicF.slice('topic:'.length))) {
         return false;
       }
+      if (onlyTodo && (r.shared || r.openTodos <= 0)) return false;
       if (!s) return true;
       return (
         r.ref.name.toLowerCase().includes(s) ||
         r.ref.path.toLowerCase().includes(s) ||
         r.topicLabel.toLowerCase().includes(s) ||
-        r.note.toLowerCase().includes(s)
+        r.note.toLowerCase().includes(s) ||
+        r.content.toLowerCase().includes(s)
       );
     });
-  }, [rows, q, topicF]);
+  }, [rows, q, topicF, onlyTodo]);
+
+  const indexedCount = textMap.size;
+  const indexableCount = ownRefs.filter((r) => !r.is_dir).length;
+
+  const runIndex = async (force: boolean) => {
+    if (!desktop.isElectron) {
+      message.info('浏览器预览模式不支持建立文件全文索引');
+      return;
+    }
+    setIndexing(true);
+    try {
+      const s = await indexProjectFiles(project.id, { force });
+      bump();
+      message.success(
+        s.indexed > 0
+          ? `全文索引完成：新建 ${s.indexed} 个${s.failed ? `，${s.failed} 个无法提取文字` : ''}`
+          : s.failed > 0
+            ? `没有新的可索引文件（${s.failed} 个无法提取文字）`
+            : '全文索引已是最新',
+      );
+    } catch (e) {
+      message.error('建立全文索引失败：' + (e instanceof Error ? e.message : String(e)));
+    } finally {
+      setIndexing(false);
+    }
+  };
+
+  const moveRow = (row: MatRow, dir: -1 | 1) => {
+    const siblings = ownRefs.filter((r) => (r.topic_id ?? null) === (row.ref.topic_id ?? null));
+    const idx = siblings.findIndex((r) => r.id === row.ref.id);
+    const swap = idx + dir;
+    if (idx < 0 || swap < 0 || swap >= siblings.length) return;
+    const ids = siblings.map((r) => r.id);
+    const a = ids[idx];
+    ids[idx] = ids[swap];
+    ids[swap] = a;
+    reorderFileRefs(ids);
+    bump();
+  };
+
+  const addBatchTodos = () => {
+    const title = batchTitle.trim();
+    if (!title) {
+      message.warning('请先填写要记的待办内容');
+      return;
+    }
+    const ids = ownRefs.filter((r) => checkSel[r.id]).map((r) => r.id);
+    if (!ids.length) {
+      message.warning('请先勾选要记待办的文件');
+      return;
+    }
+    for (const id of ids) createFileTodo(project.id, id, title);
+    setCheckSel({});
+    setBatchTitle('');
+    bump();
+    message.success(`已给 ${ids.length} 个文件各记一条待办`);
+  };
 
   // ---------------- 文件操作 ----------------
   const openFile = async (p: string) => {
@@ -162,6 +281,16 @@ export default function MaterialsTab({ project }: Props) {
       message.info('所选文件都已关联在本项目中');
     }
     bump();
+    // 新加入的文件在后台补建全文索引
+    if (res.added && desktop.isElectron) {
+      void indexProjectFiles(project.id)
+        .then((s) => {
+          if (s.indexed > 0) bump();
+        })
+        .catch(() => {
+          /* ignore */
+        });
+    }
   };
 
   const relink = async (ref: FileRef) => {
@@ -183,24 +312,36 @@ export default function MaterialsTab({ project }: Props) {
   const columns: ColumnsType<MatRow> = [
     {
       title: '资料名称',
-      width: 260,
-      render: (_, row) => (
-        <div className="mat-name-cell">
-          <span className="mat-icon">{row.ref.is_dir ? <FolderOutlined /> : <FileOutlined />}</span>
-          <div className="mat-name-text">
-            <div className="mat-name">
-              {row.ref.name}
-              {row.shared ? (
-                <Tag color="orange" className="ml6">
-                  公共
-                </Tag>
+      width: 280,
+      render: (_, row) => {
+        const s = q.trim().toLowerCase();
+        const contentHit = !!s && row.content.toLowerCase().includes(s);
+        return (
+          <div className="mat-name-cell">
+            <span className="mat-icon">{row.ref.is_dir ? <FolderOutlined /> : <FileOutlined />}</span>
+            <div className="mat-name-text">
+              <div className="mat-name">
+                {row.ref.name}
+                {row.shared ? (
+                  <Tag color="orange" className="ml6">
+                    公共
+                  </Tag>
+                ) : null}
+                {row.openTodos > 0 ? (
+                  <Tag color="orange" className="ml6">
+                    待办 {row.openTodos}
+                  </Tag>
+                ) : null}
+              </div>
+              {row.note ? <div className="mat-sub">备注：{row.note}</div> : null}
+              {contentHit ? (
+                <div className="mat-sub">内容命中：{snippetAround(row.content, q, 30)}</div>
               ) : null}
+              {row.shared ? <div className="mat-sub">继承自主项目的公共资料</div> : null}
             </div>
-            {row.note ? <div className="mat-sub">备注：{row.note}</div> : null}
-            {row.shared ? <div className="mat-sub">继承自主项目的公共资料</div> : null}
           </div>
-        </div>
-      ),
+        );
+      },
     },
     {
       title: '所属主题',
@@ -242,7 +383,7 @@ export default function MaterialsTab({ project }: Props) {
     },
     {
       title: '操作',
-      width: 210,
+      width: 280,
       render: (_, row) => (
         <Space size={0}>
           {!row.ref.is_dir && (
@@ -263,6 +404,20 @@ export default function MaterialsTab({ project }: Props) {
           </Tooltip>
           {!row.shared && (
             <>
+              <Tooltip title="给这个文件记一件待办">
+                <Button
+                  type="text"
+                  size="small"
+                  icon={<CheckSquareOutlined />}
+                  onClick={() => setTodoPrompt({ open: true, refId: row.ref.id, title: row.ref.name })}
+                />
+              </Tooltip>
+              <Tooltip title="上移">
+                <Button type="text" size="small" icon={<ArrowUpOutlined />} onClick={() => moveRow(row, -1)} />
+              </Tooltip>
+              <Tooltip title="下移">
+                <Button type="text" size="small" icon={<ArrowDownOutlined />} onClick={() => moveRow(row, 1)} />
+              </Tooltip>
               <Tooltip title="重新关联文件位置（文件被移动或改名后）">
                 <Button type="text" size="small" icon={<LinkOutlined />} onClick={() => void relink(row.ref)} />
               </Tooltip>
@@ -433,8 +588,8 @@ export default function MaterialsTab({ project }: Props) {
         <Input
           allowClear
           prefix={<SearchOutlined />}
-          placeholder="搜索资料名称 / 路径 / 主题 / 备注"
-          style={{ width: 300 }}
+          placeholder="搜索资料名称 / 路径 / 主题 / 备注 / 文件内容"
+          style={{ width: 320 }}
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />
@@ -449,6 +604,9 @@ export default function MaterialsTab({ project }: Props) {
             ...(inherited.refs.length ? [{ value: '__shared', label: '公共资料（继承自主项目）' }] : []),
           ]}
         />
+        <Checkbox checked={onlyTodo} onChange={(e) => setOnlyTodo(e.target.checked)}>
+          只看要做的
+        </Checkbox>
         <Button icon={<FileAddOutlined />} onClick={() => void addFiles('files')}>
           添加文件
         </Button>
@@ -460,6 +618,14 @@ export default function MaterialsTab({ project }: Props) {
             检查文件状态
           </Button>
         )}
+        <Button icon={<CheckSquareOutlined />} onClick={() => setChecklistOpen(true)}>
+          清单表
+        </Button>
+        <Tooltip title="把 PDF / Word / Excel / PPT / DXF / 文本里的正文提取出来，用于按内容搜索">
+          <Button icon={<SyncOutlined spin={indexing} />} loading={indexing} onClick={() => void runIndex(false)}>
+            全文索引 {indexedCount}/{indexableCount}
+          </Button>
+        </Tooltip>
         <span className="mat-count">
           共 {rows.length} 条{filtered.length !== rows.length ? `，显示 ${filtered.length} 条` : ''}
         </span>
@@ -481,7 +647,7 @@ export default function MaterialsTab({ project }: Props) {
           dataSource={filtered}
           pagination={{ pageSize: 15, hideOnSinglePage: true, showTotal: (n) => `共 ${n} 条` }}
           locale={{ emptyText: '没有匹配的资料' }}
-          scroll={{ x: 1020 }}
+          scroll={{ x: 1120 }}
         />
       )}
 
@@ -512,6 +678,92 @@ export default function MaterialsTab({ project }: Props) {
         onCancel={() => setVgPrompt((p) => ({ ...p, open: false }))}
         onOk={onVgPromptOk}
       />
+
+      <PromptDialog
+        open={todoPrompt.open}
+        title={`给「${todoPrompt.title}」记一件待办`}
+        defaultValue=""
+        placeholder="要办的事，例如：核对这条图纸的编号与版本"
+        okText="记下待办"
+        onCancel={() => setTodoPrompt({ open: false, title: '' })}
+        onOk={(v) => {
+          if (todoPrompt.refId) createFileTodo(project.id, todoPrompt.refId, v);
+          setTodoPrompt({ open: false, title: '' });
+          bump();
+          message.success('文件待办已添加');
+        }}
+      />
+
+      <Modal
+        open={checklistOpen}
+        title="文件待办清单"
+        footer={null}
+        width={780}
+        onCancel={() => setChecklistOpen(false)}
+        destroyOnClose
+      >
+        <div className="cv-muted" style={{ marginBottom: 8, fontSize: 12 }}>
+          勾选一批文件，可以给它们各记一条相同的待办；下面的文件待办可以直接勾选完成。
+        </div>
+        <div className="mat-checklist">
+          {filtered
+            .filter((r) => !r.shared)
+            .map((row) => (
+              <label key={row.key} className="mat-checklist-row">
+                <Checkbox
+                  checked={!!checkSel[row.ref.id]}
+                  onChange={(e) => setCheckSel((prev) => ({ ...prev, [row.ref.id]: e.target.checked }))}
+                />
+                <span className="mat-checklist-name">{row.ref.name}</span>
+                {row.openTodos > 0 ? <Tag color="orange">待办 {row.openTodos}</Tag> : <Tag>{row.topicLabel}</Tag>}
+              </label>
+            ))}
+          {filtered.filter((r) => !r.shared).length === 0 && (
+            <div className="cv-muted">当前筛选范围没有可选文件</div>
+          )}
+        </div>
+        <Space style={{ marginTop: 10, width: '100%' }}>
+          <Input
+            value={batchTitle}
+            onChange={(e) => setBatchTitle(e.target.value)}
+            placeholder="给勾选的文件各记一条待办，例如：送审前核对版本"
+            style={{ flex: 1 }}
+            onPressEnter={addBatchTodos}
+          />
+          <Button type="primary" onClick={addBatchTodos}>
+            给勾选文件各记一条
+          </Button>
+        </Space>
+        <div className="cv-outline-section" style={{ marginTop: 14 }}>
+          文件待办（当前项目共 {allTodos.length} 条）
+        </div>
+        {allTodos.map((t) => (
+          <div key={t.id} className="mat-checklist-row">
+            <Checkbox
+              checked={!!t.done}
+              onChange={(e) => {
+                toggleTodo(t.id, e.target.checked);
+                bump();
+              }}
+            />
+            <span className={t.done ? 'is-done' : undefined} style={{ flex: 1 }}>
+              {t.title}
+            </span>
+            <span className="cv-muted">{t.file_name ?? '（文件已移除）'}</span>
+            <Button
+              type="text"
+              size="small"
+              danger
+              icon={<DeleteOutlined />}
+              onClick={() => {
+                deleteTodo(t.id);
+                bump();
+              }}
+            />
+          </div>
+        ))}
+        {allTodos.length === 0 && <div className="cv-muted">还没有文件待办</div>}
+      </Modal>
 
       <FilePreviewModal
         open={preview.open}

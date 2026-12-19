@@ -28,4 +28,10 @@ contextBridge.exposeInMainWorld('desktop', {
   importLibraryFile: () => ipcRenderer.invoke('library:importFile'),
   openLibraryFile: (relPath) => ipcRenderer.invoke('library:openFile', relPath),
   showLibraryFile: (relPath) => ipcRenderer.invoke('library:showFile', relPath),
+  extractText: (p) => ipcRenderer.invoke('fs:extractText', p),
+  backupWrite: (dir, bytes) => ipcRenderer.invoke('backup:write', dir, bytes),
+  backupList: (dir) => ipcRenderer.invoke('backup:list', dir),
+  backupRead: (p) => ipcRenderer.invoke('backup:read', p),
+  libraryDir: () => ipcRenderer.invoke('library:getDir'),
+  chooseLibraryDir: () => ipcRenderer.invoke('library:chooseDir'),
 });

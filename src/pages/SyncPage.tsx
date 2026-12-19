@@ -29,6 +29,7 @@ const TBL_LABEL: Record<string, string> = {
   canvas_colors: '画布颜色',
   canvas_notes: '画布备注',
   canvas_positions: '画布位置',
+  canvas_collapsed: '画布折叠',
   app_settings: '应用设置',
   quick_notes: '随手记',
   organizations: '单位',
@@ -36,6 +37,12 @@ const TBL_LABEL: Record<string, string> = {
   project_contacts: '项目联系人',
   library_items: '资料库',
   project_library: '项目依据',
+  knowledge_docs: '知识库',
+  project_reviews: '项目审查',
+  review_participants: '审查人员',
+  deliveries: '交付记录',
+  delivery_items: '交付文件',
+  web_links: '网址引用',
 };
 
 export default function SyncPage() {

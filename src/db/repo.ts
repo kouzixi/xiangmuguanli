@@ -10,6 +10,7 @@ import type {
   Delivery,
   DeliveryItem,
   FileRef,
+  FileTextRecord,
   KnowledgeDoc,
   LibraryItem,
   LibraryItemView,
@@ -280,11 +281,13 @@ export function stageStats(): StageStat[] {
 // ============================================================
 
 const TODO_SELECT = `
-SELECT t.*, p.name AS project_name, p.color AS project_color, pe.name AS assignee_name, s.name AS stage_name
+SELECT t.*, p.name AS project_name, p.color AS project_color, pe.name AS assignee_name, s.name AS stage_name,
+       fr.name AS file_name, fr.path AS file_path
 FROM todos t
 LEFT JOIN projects p ON p.id = t.project_id AND p.deleted_at IS NULL
 LEFT JOIN people pe  ON pe.id = t.assignee_id AND pe.deleted_at IS NULL
 LEFT JOIN stages s  ON s.id = t.stage_id AND s.deleted_at IS NULL
+LEFT JOIN file_refs fr ON fr.id = t.file_ref_id AND fr.deleted_at IS NULL
 `;
 
 export interface TodoFilter {
@@ -293,6 +296,8 @@ export interface TodoFilter {
   done?: 0 | 1;
   important?: boolean;
   search?: string;
+  /** 只看挂在某个文件上的待办 */
+  fileRefId?: string;
 }
 
 export function listTodos(filter: TodoFilter = {}): TodoView[] {
@@ -311,6 +316,10 @@ export function listTodos(filter: TodoFilter = {}): TodoView[] {
   }
   if (filter.important) {
     where.push('t.important = 1');
+  }
+  if (filter.fileRefId) {
+    where.push('t.file_ref_id = ?');
+    params.push(filter.fileRefId);
   }
   if (filter.search && filter.search.trim()) {
     const q = `%${filter.search.trim()}%`;
@@ -334,14 +343,15 @@ export interface TodoInput {
   start_date?: string | null;
   progress?: number | null;
   stage_id?: string | null;
+  file_ref_id?: string | null;
 }
 
 export function createTodo(input: TodoInput): string {
   const id = uid();
   const t = nowIso();
   run(
-    `INSERT INTO todos (id, project_id, title, note, done, due_date, assignee_id, important, start_date, progress, stage_id, sort_order, created_at, updated_at)
-     VALUES (?,?,?,?,0,?,?,?,?,?,?,0,?,?)`,
+    `INSERT INTO todos (id, project_id, title, note, done, due_date, assignee_id, important, start_date, progress, stage_id, file_ref_id, sort_order, created_at, updated_at)
+     VALUES (?,?,?,?,0,?,?,?,?,?,?,?,0,?,?)`,
     [
       id,
       input.project_id ?? null,
@@ -353,6 +363,7 @@ export function createTodo(input: TodoInput): string {
       input.start_date ?? null,
       input.progress ?? null,
       input.stage_id ?? null,
+      input.file_ref_id ?? null,
       t,
       t,
     ],
@@ -372,6 +383,7 @@ export function updateTodo(
     start_date?: string | null;
     progress?: number | null;
     stage_id?: string | null;
+    file_ref_id?: string | null;
   },
 ): void {
   const { sets, params } = buildPatch({ ...patch, updated_at: nowIso() });
@@ -390,6 +402,38 @@ export function toggleTodo(id: string, done: boolean): void {
 
 export function deleteTodo(id: string): void {
   run('UPDATE todos SET deleted_at = ?, updated_at = ? WHERE id = ?', [nowIso(), nowIso(), id]);
+}
+
+/** 文件待办汇总：ref_id -> {open, total} */
+export function fileTodoCounts(projectId: string): Record<string, { open: number; total: number }> {
+  const rows = all<{ file_ref_id: string; open_cnt: number; total_cnt: number }>(
+    `SELECT file_ref_id,
+            SUM(CASE WHEN done = 0 THEN 1 ELSE 0 END) AS open_cnt,
+            COUNT(*) AS total_cnt
+     FROM todos
+     WHERE project_id = ? AND deleted_at IS NULL AND file_ref_id IS NOT NULL
+     GROUP BY file_ref_id`,
+    [projectId],
+  );
+  const out: Record<string, { open: number; total: number }> = {};
+  for (const r of rows) {
+    out[r.file_ref_id] = { open: Number(r.open_cnt ?? 0), total: Number(r.total_cnt ?? 0) };
+  }
+  return out;
+}
+
+/** 某个文件引用上的待办（未完成在前） */
+export function listFileTodos(projectId: string, refId: string): TodoView[] {
+  return all<TodoView>(
+    `${TODO_SELECT} WHERE t.project_id = ? AND t.file_ref_id = ? AND t.deleted_at IS NULL
+     ORDER BY t.done ASC, t.created_at ASC`,
+    [projectId, refId],
+  );
+}
+
+/** 给某个文件引用直接记一件待办 */
+export function createFileTodo(projectId: string, refId: string, title: string, note: string | null = null): string {
+  return createTodo({ title, project_id: projectId, file_ref_id: refId, note });
 }
 
 export function todoSummary(): { open: number; done: number; important: number; overdue: number } {
@@ -464,7 +508,7 @@ export function deleteTopic(id: string): void {
 
 export function listFileRefs(projectId: string): FileRef[] {
   return all<FileRef>(
-    'SELECT * FROM file_refs WHERE project_id = ? AND deleted_at IS NULL ORDER BY created_at ASC',
+    'SELECT * FROM file_refs WHERE project_id = ? AND deleted_at IS NULL ORDER BY sort_order ASC, created_at ASC',
     [projectId],
   );
 }
@@ -482,9 +526,13 @@ export function addFileRef(projectId: string, topicId: string | null, input: Fil
   const t = nowIso();
   const size = input.size ?? 0;
   const modified = input.modified ?? null;
+  const maxRow = get<{ m: number | null }>(
+    'SELECT MAX(sort_order) AS m FROM file_refs WHERE project_id = ? AND topic_id IS ? AND deleted_at IS NULL',
+    [projectId, topicId],
+  );
   run(
-    `INSERT INTO file_refs (id, project_id, topic_id, path, name, is_dir, size, modified, fingerprint, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO file_refs (id, project_id, topic_id, path, name, is_dir, size, modified, fingerprint, sort_order, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       id,
       projectId,
@@ -495,6 +543,7 @@ export function addFileRef(projectId: string, topicId: string | null, input: Fil
       size,
       modified,
       fingerprintOf(input.name, size, modified),
+      (maxRow?.m ?? 0) + 1,
       t,
       t,
     ],
@@ -511,6 +560,7 @@ export function updateFileRef(
     size?: number;
     modified?: number | null;
     fingerprint?: string | null;
+    sort_order?: number;
   },
 ): void {
   const { sets, params } = buildPatch({ ...patch, updated_at: nowIso() });
@@ -518,14 +568,48 @@ export function updateFileRef(
   run(`UPDATE file_refs SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
 }
 
+/**
+ * 按给定顺序重排同一主题下的文件引用（拖动 / 上移下移）。
+ * 只会重写传入的 ref id 的 sort_order，不在列表里的不变。
+ */
+export function reorderFileRefs(ids: string[]): void {
+  const t = nowIso();
+  ids.forEach((id, idx) => {
+    run('UPDATE file_refs SET sort_order = ?, updated_at = ? WHERE id = ?', [idx + 1, t, id]);
+  });
+}
+
+/** 一键编号：按当前顺序给主题下的文件重新写入 1..N，并标记该主题为已编号 */
+export function renumberTopicFiles(projectId: string, topicId: string | null): number {
+  const refs = all<{ id: string }>(
+    'SELECT id FROM file_refs WHERE project_id = ? AND topic_id IS ? AND deleted_at IS NULL ORDER BY sort_order ASC, created_at ASC',
+    [projectId, topicId],
+  );
+  const t = nowIso();
+  refs.forEach((r, idx) => {
+    run('UPDATE file_refs SET sort_order = ?, updated_at = ? WHERE id = ?', [idx + 1, t, r.id]);
+  });
+  if (topicId) {
+    run('UPDATE topics SET numbered = 1, updated_at = ? WHERE id = ?', [t, topicId]);
+  }
+  return refs.length;
+}
+
+export function setTopicNumbered(id: string, numbered: boolean): void {
+  run('UPDATE topics SET numbered = ?, updated_at = ? WHERE id = ?', [numbered ? 1 : 0, nowIso(), id]);
+}
+
 export function deleteFileRef(id: string): void {
   run('UPDATE file_refs SET deleted_at = ?, updated_at = ? WHERE id = ?', [nowIso(), nowIso(), id]);
+  run('DELETE FROM file_texts WHERE ref_id = ?', [id]);
+  run('UPDATE todos SET file_ref_id = NULL, updated_at = ? WHERE file_ref_id = ? AND deleted_at IS NULL', [nowIso(), id]);
 }
 
 export function getCanvasMeta(projectId: string): CanvasMeta {
   const colors: Record<string, string> = {};
   const notes: Record<string, string> = {};
   const positions: Record<string, { x: number; y: number }> = {};
+  const collapsed: Record<string, boolean> = {};
   for (const row of all<{ node_key: string; color: string }>(
     'SELECT node_key, color FROM canvas_colors WHERE project_id = ? AND deleted_at IS NULL',
     [projectId],
@@ -544,7 +628,43 @@ export function getCanvasMeta(projectId: string): CanvasMeta {
   )) {
     positions[row.node_key] = { x: Number(row.x), y: Number(row.y) };
   }
-  return { colors, notes, positions };
+  for (const row of all<{ node_key: string; collapsed: number }>(
+    'SELECT node_key, collapsed FROM canvas_collapsed WHERE project_id = ? AND deleted_at IS NULL',
+    [projectId],
+  )) {
+    collapsed[row.node_key] = !!row.collapsed;
+  }
+  return { colors, notes, positions, collapsed };
+}
+
+/** 设置「按类型收成列表」节点的折叠状态；传 null 恢复默认（收起） */
+export function setCanvasCollapsed(projectId: string, nodeKey: string, collapsed: boolean | null): void {
+  const t = nowIso();
+  const existing = get<{ id: string }>(
+    'SELECT id FROM canvas_collapsed WHERE project_id = ? AND node_key = ?',
+    [projectId, nodeKey],
+  );
+  if (existing) {
+    if (collapsed == null) {
+      run('UPDATE canvas_collapsed SET deleted_at = ?, updated_at = ? WHERE id = ?', [t, t, existing.id]);
+    } else {
+      run(
+        'UPDATE canvas_collapsed SET collapsed = ?, deleted_at = NULL, updated_at = ? WHERE id = ?',
+        [collapsed ? 1 : 0, t, existing.id],
+      );
+    }
+    return;
+  }
+  if (collapsed == null) return;
+  run(
+    'INSERT INTO canvas_collapsed (id, project_id, node_key, collapsed, created_at, updated_at) VALUES (?,?,?,?,?,?)',
+    [uid(), projectId, nodeKey, collapsed ? 1 : 0, t, t],
+  );
+}
+
+/** 批量设置折叠状态（展开全部 / 收成列表） */
+export function setCanvasCollapsedBatch(projectId: string, nodeKeys: string[], collapsed: boolean): void {
+  for (const k of nodeKeys) setCanvasCollapsed(projectId, k, collapsed);
 }
 
 type MetaTable = 'canvas_colors' | 'canvas_notes' | 'canvas_positions';
@@ -651,7 +771,7 @@ export function listInheritedShared(projectId: string): { topics: Topic[]; refs:
   }
   const topics = parentTopics.filter((t) => include.has(t.id));
   const refs = all<FileRef>(
-    'SELECT * FROM file_refs WHERE project_id = ? AND deleted_at IS NULL ORDER BY created_at ASC',
+    'SELECT * FROM file_refs WHERE project_id = ? AND deleted_at IS NULL ORDER BY sort_order ASC, created_at ASC',
     [proj.parent_id],
   ).filter((r) => r.topic_id && include.has(r.topic_id));
   return { topics, refs };
@@ -688,11 +808,21 @@ export function setLocalState(key: string, value: string): void {
   run('INSERT OR REPLACE INTO local_state (key, value) VALUES (?, ?)', [key, value]);
 }
 
+export function getLocalState(key: string): string | null {
+  const row = get<{ value: string }>('SELECT value FROM local_state WHERE key = ?', [key]);
+  return row ? row.value : null;
+}
+
+export function deleteLocalState(key: string): void {
+  run('DELETE FROM local_state WHERE key = ?', [key]);
+}
+
 /** 读取一张表的全部行（同步模拟/调试用） */
 export function listAllOf(tbl: string, limit = 200): Record<string, unknown>[] {
   const allowed = new Set([
     'stages', 'people', 'projects', 'project_members', 'todos', 'topics', 'file_refs',
-    'version_groups', 'version_members', 'canvas_colors', 'canvas_notes', 'canvas_positions', 'app_settings', 'quick_notes',
+    'version_groups', 'version_members', 'canvas_colors', 'canvas_notes', 'canvas_positions', 'canvas_collapsed',
+    'file_texts', 'app_settings', 'quick_notes',
     'organizations', 'contacts', 'project_contacts', 'library_items', 'project_library',
     'knowledge_docs', 'project_reviews', 'review_participants', 'deliveries', 'delivery_items', 'web_links',
   ]);
@@ -818,6 +948,97 @@ export function setVersionMemberStatus(id: string, status: 'draft' | 'final' | '
 }
 
 // ============================================================
+// 文件全文索引（file_texts，本机派生缓存）
+// ============================================================
+
+export function getFileText(refId: string): FileTextRecord | undefined {
+  return get<FileTextRecord>('SELECT * FROM file_texts WHERE ref_id = ?', [refId]);
+}
+
+export function listFileTexts(projectId: string): FileTextRecord[] {
+  return all<FileTextRecord>('SELECT * FROM file_texts WHERE project_id = ?', [projectId]);
+}
+
+export function setFileText(
+  refId: string,
+  projectId: string,
+  input: {
+    content: string;
+    status: FileTextRecord['status'];
+    message?: string | null;
+    indexed_size: number | null;
+    indexed_modified: number | null;
+  },
+): void {
+  const t = nowIso();
+  const existing = get<{ ref_id: string }>('SELECT ref_id FROM file_texts WHERE ref_id = ?', [refId]);
+  if (existing) {
+    run(
+      `UPDATE file_texts SET project_id = ?, content = ?, status = ?, message = ?, indexed_size = ?, indexed_modified = ?, updated_at = ?
+       WHERE ref_id = ?`,
+      [projectId, input.content, input.status, input.message ?? null, input.indexed_size, input.indexed_modified, t, refId],
+    );
+  } else {
+    run(
+      `INSERT INTO file_texts (ref_id, project_id, content, status, message, indexed_size, indexed_modified, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?)`,
+      [refId, projectId, input.content, input.status, input.message ?? null, input.indexed_size, input.indexed_modified, t, t],
+    );
+  }
+}
+
+export function deleteFileText(refId: string): void {
+  run('DELETE FROM file_texts WHERE ref_id = ?', [refId]);
+}
+
+/** 截取命中关键词前后的一小段文字，用于搜索结果摘要 */
+export function snippetAround(text: string, rawQuery: string, radius = 32): string {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return text.slice(0, radius * 2);
+  const idx = text.toLowerCase().indexOf(q);
+  const start = Math.max(0, idx - radius);
+  const end = Math.min(text.length, idx + q.length + radius);
+  const seg = text.slice(start, end).replace(/\s+/g, ' ').trim();
+  return `${start > 0 ? '…' : ''}${seg}${end < text.length ? '…' : ''}`;
+}
+
+/** 全文搜索：在已建立索引的文件正文里找，返回文件引用 + 摘要 */
+export function searchFileContents(
+  rawQuery: string,
+  projectId?: string,
+  limit = 20,
+): Array<{ ref_id: string; name: string; path: string; project_id: string; pname: string; snippet: string }> {
+  const q = rawQuery.trim();
+  if (!q) return [];
+  const like = `%${q}%`;
+  const where = ['ft.status = \'ok\'', 'r.deleted_at IS NULL', 'p.deleted_at IS NULL', 'ft.content LIKE ?'];
+  const params: Param[] = [like];
+  if (projectId) {
+    where.push('r.project_id = ?');
+    params.push(projectId);
+  }
+  params.push(limit);
+  const rows = all<{ ref_id: string; name: string; path: string; project_id: string; pname: string; content: string }>(
+    `SELECT r.id AS ref_id, r.name, r.path, r.project_id, p.name AS pname, ft.content
+     FROM file_texts ft
+     JOIN file_refs r ON r.id = ft.ref_id
+     JOIN projects p ON p.id = r.project_id
+     WHERE ${where.join(' AND ')}
+     ORDER BY r.updated_at DESC
+     LIMIT ?`,
+    params,
+  );
+  return rows.map((r) => ({
+    ref_id: r.ref_id,
+    name: r.name,
+    path: r.path,
+    project_id: r.project_id,
+    pname: r.pname,
+    snippet: snippetAround(r.content, q),
+  }));
+}
+
+// ============================================================
 // 全局搜索：跨 项目 / 主题 / 文件资料 / 待办 / 人员 / 随手记 / 画布备注
 // ============================================================
 
@@ -893,6 +1114,22 @@ export function searchAll(rawQuery: string): SearchGroup[] {
         subtitle: `${r.pname} · ${r.path}`,
         projectId: r.project_id,
         nodeKey: `ref:${r.id}`,
+      })),
+    });
+  }
+
+  // 文件内容（全文索引）：PDF / Word / Excel / PPT / DXF / 文本里的正文
+  const contentHits = searchFileContents(q, undefined, 10);
+  if (contentHits.length) {
+    groups.push({
+      label: '文件内容',
+      hits: contentHits.map((h) => ({
+        key: `refContent:${h.ref_id}`,
+        kind: 'ref' as const,
+        title: h.name,
+        subtitle: `${h.pname} · 内容：${h.snippet}`,
+        projectId: h.project_id,
+        nodeKey: `ref:${h.ref_id}`,
       })),
     });
   }
