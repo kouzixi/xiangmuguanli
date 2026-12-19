@@ -1248,7 +1248,7 @@ export default function CanvasView({
       {/* 中间：画布 */}
       <div className="cv-canvas">
         <div className="cv-toolbar">
-          <Space size={6}>
+          <div className="cv-toolbar-group">
             <Button size="small" icon={<ApartmentOutlined />} onClick={() => openNewTopic(null)}>
               新建主题
             </Button>
@@ -1279,6 +1279,8 @@ export default function CanvasView({
             >
               适应视图
             </Button>
+          </div>
+          <div className="cv-toolbar-group">
             <Segmented
               size="small"
               value={groupMode}
@@ -1289,7 +1291,7 @@ export default function CanvasView({
                 { value: 'flat', label: <Tooltip title="不分组，每个文件一个节点">平铺</Tooltip> },
               ]}
             />
-            <Tooltip title="只看有未完成待办的文件（Shift+T）">
+            <Tooltip title="只看有未完成待办的文件（Shift+T）；选中文件后按 T 可快速记待办">
               <Button
                 size="small"
                 type={onlyTodoFiles ? 'primary' : 'default'}
@@ -1299,12 +1301,12 @@ export default function CanvasView({
                 只看要做的
               </Button>
             </Tooltip>
-          </Space>
-          <span className="cv-toolbar-hint">
-            拖拽节点可调整位置 · 选中文件按 T 记待办 · Shift+T 只看要做的
-          </span>
+          </div>
         </div>
-        <div className="cv-flow">
+        <div
+          className="cv-flow"
+          title="拖拽节点可调整位置 · 双击列表节点展开 / 收起 · 选中文件按 T 记待办 · Shift+T 只看要做的"
+        >
           <ReactFlow
             colorMode={theme}
             nodes={nodes}

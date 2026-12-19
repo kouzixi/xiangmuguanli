@@ -1628,10 +1628,24 @@ a {
 
 .cv-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px 10px;
   flex: none;
+  min-width: 0;
+}
+
+.cv-toolbar-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cv-toolbar-group .ant-segmented {
+  max-width: 100%;
 }
 
 .cv-toolbar-hint {
