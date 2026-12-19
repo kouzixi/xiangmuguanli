@@ -19,6 +19,12 @@ import { desktop as desktopApi } from './desktop';
 // 收集未捕获的渲染错误，开发/冒烟测试时便于排查
 const errs: string[] = [];
 (window as unknown as { __errors: string[] }).__errors = errs;
+// Electron 不支持 window.prompt：第三方库（如复制失败时的 fallback）调用它时不要让异常冒出来
+try {
+  (window as unknown as { prompt: (msg?: string, def?: string) => string | null }).prompt = () => null;
+} catch {
+  /* ignore */
+}
 window.addEventListener('error', (e) => {
   const msg = String(e.message || e.error);
   // ResizeObserver 循环提示是 Chromium 的良性告警（React Flow / antd 尺寸测量时常见）

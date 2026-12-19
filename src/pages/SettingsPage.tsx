@@ -12,14 +12,13 @@ import {
 import { useApp } from '../app-context';
 import { exportBackup, exportBytes, importBackup, replaceWithBackupBytes, schemaVersion } from '../db/database';
 import { getLocalState, setLocalState } from '../db/repo';
+import { localDateStamp } from '../db/autoBackup';
 import { desktop } from '../desktop';
 import type { BackupFileInfo } from '../env';
 import { formatBytes, formatDateTime, nowIso } from '../utils';
 
 function todayStamp(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+  return localDateStamp();
 }
 
 export default function SettingsPage() {
@@ -45,11 +44,13 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [libDir, setLibDir] = useState<string>(info?.libraryDir ?? '');
   const [schemaVer, setSchemaVer] = useState(0);
-  const autoTried = useRef(false);
+  const dirInit = useRef(false);
 
-  // 没设置过备份文件夹时，默认用「文档\厦金大桥项目管理备份」
+  // 没设置过备份文件夹时，默认用「文档\厦金大桥项目管理备份」（只初始化一次，用户清空输入时不再强行改回）
   useEffect(() => {
-    if (!backupDir && defaultBackupDir) setBackupDir(defaultBackupDir);
+    if (dirInit.current || !defaultBackupDir) return;
+    dirInit.current = true;
+    if (!backupDir) setBackupDir(defaultBackupDir);
   }, [backupDir, defaultBackupDir]);
 
   useEffect(() => {
@@ -116,6 +117,8 @@ export default function SettingsPage() {
         if (r.ok) {
           try {
             setLocalState('lastBackupAt', nowIso());
+            // 用本地日期记录「今天已备份」，避免 UTC / 本地时区跨天时重复自动备份
+            setLocalState('lastBackupDate', todayStamp());
           } catch {
             /* ignore */
           }
@@ -133,20 +136,6 @@ export default function SettingsPage() {
     },
     [backupDir, isElectron, message, refreshBackups, bump],
   );
-
-  // 自动备份：开启后每次启动（当天还没备份过时）自动备份一份
-  useEffect(() => {
-    if (!isElectron || !autoBackup || !backupDir || autoTried.current) return;
-    autoTried.current = true;
-    let last = '';
-    try {
-      last = getLocalState('lastBackupAt') ?? '';
-    } catch {
-      last = '';
-    }
-    if (last.slice(0, 10).replace(/-/g, '') === todayStamp()) return;
-    void writeBackupToDir(true);
-  }, [autoBackup, backupDir, isElectron, writeBackupToDir]);
 
   const restoreFromBackup = (file: BackupFileInfo) => {
     modal.confirm({
@@ -276,7 +265,7 @@ export default function SettingsPage() {
                   onChange={(e) => setBackupDir(e.target.value)}
                   onBlur={() => {
                     try {
-                      if (backupDir.trim()) setLocalState('backupDir', backupDir.trim());
+                      setLocalState('backupDir', backupDir.trim());
                     } catch {
                       /* ignore */
                     }
@@ -322,6 +311,26 @@ export default function SettingsPage() {
                     } catch {
                       /* ignore */
                     }
+                    if (!checked) {
+                      message.info('已关闭自动备份');
+                      return;
+                    }
+                    message.success('已开启自动备份：每天首次启动自动备份一份');
+                    // 开启时如果今天还没备份过，立即备份一份
+                    let lastDate = '';
+                    try {
+                      lastDate = getLocalState('lastBackupDate') ?? '';
+                      if (!lastDate) {
+                        const at = getLocalState('lastBackupAt') ?? '';
+                        if (at) {
+                          const d = new Date(at);
+                          if (!Number.isNaN(d.getTime())) lastDate = localDateStamp(d);
+                        }
+                      }
+                    } catch {
+                      lastDate = '';
+                    }
+                    if (backupDir && lastDate !== todayStamp()) void writeBackupToDir(true);
                   }}
                 />
               </Tooltip>

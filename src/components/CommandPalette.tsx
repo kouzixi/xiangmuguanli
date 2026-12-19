@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Empty, Input, Modal } from 'antd';
 import {
   ApartmentOutlined,
@@ -58,6 +58,8 @@ interface Props {
 export default function CommandPalette({ open, onClose }: Props) {
   const { rev, navigate } = useApp();
   const [q, setQ] = useState('');
+  // 输入框保持即时响应，数据库搜索用延迟值（打字很快时不会每次按键都卡一下）
+  const dq = useDeferredValue(q);
   const [active, setActive] = useState(0);
 
   useEffect(() => {
@@ -69,7 +71,8 @@ export default function CommandPalette({ open, onClose }: Props) {
 
   const groups = useMemo<SearchGroup[]>(() => {
     if (!open) return [];
-    if (!q.trim()) {
+    const query = dq.trim();
+    if (!query) {
       const recent = listProjects().slice(0, 6);
       const hits: SearchHit[] = recent.map((p) => ({
         key: `project:${p.id}`,
@@ -80,14 +83,14 @@ export default function CommandPalette({ open, onClose }: Props) {
       }));
       return hits.length ? [{ label: '最近项目', hits }] : [];
     }
-    return searchAll(q);
-  }, [open, q, rev]);
+    return searchAll(query);
+  }, [open, dq, rev]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.hits), [groups]);
 
   useEffect(() => {
     setActive(0);
-  }, [q]);
+  }, [dq]);
 
   const openHit = (hit: SearchHit) => {
     onClose();

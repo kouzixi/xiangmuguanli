@@ -22,6 +22,7 @@ import { AppCtx, type AppContextValue, type ThemeMode } from './app-context';
 import { desktop, isElectron } from './desktop';
 import { openDatabase, persistNow } from './db/database';
 import { indexAllFiles } from './db/fileIndex';
+import { autoBackupIfNeeded } from './db/autoBackup';
 import { seedDemoExtrasIfNeeded, seedDemoExtrasV4IfNeeded, seedDemoExtrasV5IfNeeded, seedDemoIfNeeded } from './db/seed';
 import { getProject, listLocalState, setLocalState } from './db/repo';
 import type { AppInfo } from './env';
@@ -166,6 +167,12 @@ export default function App() {
               /* 索引失败不影响使用 */
             });
         }, 1200);
+        // 启动时检查自动备份（开启后每天首次启动自动备份一份）
+        setTimeout(() => {
+          void autoBackupIfNeeded().catch(() => {
+            /* 自动备份失败不影响使用 */
+          });
+        }, 2600);
       } catch (e) {
         console.error(e);
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));

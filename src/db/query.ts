@@ -27,6 +27,11 @@ export function run(sql: string, params: Param[] = []): void {
   persistSoon();
 }
 
+/** 写操作（不触发落盘）：用于批量写入（如文件全文索引），由调用方在批量结束后统一 persistNow */
+export function runNoPersist(sql: string, params: Param[] = []): void {
+  getDb().run(sql, params);
+}
+
 /** 返回受影响行数（或 last_insert_rowid 不适用，因为主键是 TEXT） */
 export function count(sql: string, params: Param[] = []): number {
   const row = get<{ c: number }>(sql, params);

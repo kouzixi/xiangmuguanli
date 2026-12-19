@@ -101,7 +101,7 @@ const TEXT_EXTS = new Set([
   '.c', '.cpp', '.h', '.hpp', '.cs', '.go', '.rs', '.rb', '.php', '.sh', '.bat', '.ps1', '.vue', '.svelte',
 ]);
 const MAX_INDEX_FILE_BYTES = 40 * 1024 * 1024;
-const MAX_TEXT_CHARS = 400000;
+const MAX_TEXT_CHARS = 150000;
 
 function decodeTextBuffer(buf) {
   if (buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf) {
@@ -906,7 +906,12 @@ function registerIpc() {
       const d = new Date();
       const pad = (n) => String(n).padStart(2, '0');
       const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-      const p = path.join(dir, `projectkeeper-backup-${stamp}.sqlite`);
+      let p = path.join(dir, `projectkeeper-backup-${stamp}.sqlite`);
+      let n = 1;
+      while (fs.existsSync(p)) {
+        n++;
+        p = path.join(dir, `projectkeeper-backup-${stamp}-${n}.sqlite`);
+      }
       fs.writeFileSync(p, Buffer.from(bytes));
       return { ok: true, path: p };
     } catch (e) {

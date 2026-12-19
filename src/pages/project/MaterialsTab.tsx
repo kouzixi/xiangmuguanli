@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { App, Button, Checkbox, Empty, Input, Modal, Popconfirm, Select, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
@@ -24,13 +24,14 @@ import {
   addVersionMember,
   createFileTodo,
   createVersionGroup,
+  countIndexedFiles,
   deleteFileRef,
   deleteTodo,
   deleteVersionGroup,
   fileTodoCounts,
   getCanvasMeta,
+  clearCanvasPositionsFor,
   listFileRefs,
-  listFileTexts,
   listInheritedShared,
   listTodos,
   listTopics,
@@ -38,8 +39,8 @@ import {
   removeVersionMember,
   renameVersionGroup,
   reorderFileRefs,
+  searchFileContents,
   setVersionMemberStatus,
-  snippetAround,
   toggleTodo,
 } from '../../db/repo';
 import { indexProjectFiles } from '../../db/fileIndex';
@@ -63,8 +64,6 @@ interface MatRow {
   nodeKey: string;
   /** 未完成的文件待办数 */
   openTodos: number;
-  /** 全文索引正文（无索引为空字符串） */
-  content: string;
 }
 
 export default function MaterialsTab({ project }: Props) {
@@ -78,16 +77,23 @@ export default function MaterialsTab({ project }: Props) {
   const groups = useMemo(() => listVersionGroups(project.id), [project.id, rev]);
   const todoCounts = useMemo(() => fileTodoCounts(project.id), [project.id, rev]);
   const allTodos = useMemo(() => listTodos({ projectId: project.id }).filter((t) => !!t.file_ref_id), [project.id, rev]);
-  const textRecords = useMemo(() => listFileTexts(project.id), [project.id, rev]);
-  const textMap = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const t of textRecords) {
-      if (t.status === 'ok' && t.content) m.set(t.ref_id, t.content);
-    }
-    return m;
-  }, [textRecords]);
+  const indexedCount = useMemo(() => countIndexedFiles(project.id), [project.id, rev]);
+  const indexableCount = useMemo(() => ownRefs.filter((r) => !r.is_dir).length, [ownRefs]);
 
   const [q, setQ] = useState('');
+  const dq = useDeferredValue(q);
+  // 全文搜索走 SQL LIKE（只取命中行与摘要），不把所有文件正文加载到内存里
+  const contentHits = useMemo(() => {
+    const s = dq.trim();
+    const map = new Map<string, string>();
+    if (!s) return map;
+    try {
+      for (const h of searchFileContents(s, project.id, 500)) map.set(h.ref_id, h.snippet);
+    } catch {
+      /* 忽略搜索失败 */
+    }
+    return map;
+  }, [dq, project.id, rev]);
   const [topicF, setTopicF] = useState<string>('all');
   const [onlyTodo, setOnlyTodo] = useState(false);
   const [indexing, setIndexing] = useState(false);
@@ -127,6 +133,11 @@ export default function MaterialsTab({ project }: Props) {
   }, [project.id, desktop]);
 
   // 自动检查本项目文件是否还在原路径（Electron 下可用）
+  // 只在文件列表（路径 / 大小 / 修改时间）变化或手动点「检查文件状态」时才重新 stat，避免每次界面刷新都扫盘
+  const refSignature = useMemo(
+    () => ownRefs.map((r) => `${r.id}|${r.path}|${r.size}|${r.modified ?? ''}`).join('\n'),
+    [ownRefs],
+  );
   useEffect(() => {
     let alive = true;
     if (!desktop.isElectron || ownRefs.length === 0) {
@@ -149,7 +160,8 @@ export default function MaterialsTab({ project }: Props) {
     return () => {
       alive = false;
     };
-  }, [ownRefs, checkTick, desktop]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refSignature, checkTick, desktop]);
 
   const rows = useMemo<MatRow[]>(() => {
     const topicMap = new Map(topics.map((t) => [t.id, t] as const));
@@ -162,7 +174,6 @@ export default function MaterialsTab({ project }: Props) {
       note: meta.notes[`ref:${r.id}`] ?? '',
       nodeKey: `ref:${r.id}`,
       openTodos: todoCounts[r.id]?.open ?? 0,
-      content: textMap.get(r.id) ?? '',
     }));
     const inhTopicMap = new Map(inherited.topics.map((t) => [t.id, t] as const));
     const inh: MatRow[] = inherited.refs.map((r) => ({
@@ -174,13 +185,12 @@ export default function MaterialsTab({ project }: Props) {
       note: meta.notes[`shared:ref:${r.id}`] ?? '',
       nodeKey: `shared:ref:${r.id}`,
       openTodos: 0,
-      content: '',
     }));
     return [...own, ...inh];
-  }, [ownRefs, inherited, meta, topics, todoCounts, textMap]);
+  }, [ownRefs, inherited, meta, topics, todoCounts]);
 
   const filtered = useMemo<MatRow[]>(() => {
-    const s = q.trim().toLowerCase();
+    const s = dq.trim().toLowerCase();
     return rows.filter((r) => {
       if (topicF === '__inbox' && (r.shared || r.topicId !== null)) return false;
       if (topicF === '__shared' && !r.shared) return false;
@@ -194,13 +204,12 @@ export default function MaterialsTab({ project }: Props) {
         r.ref.path.toLowerCase().includes(s) ||
         r.topicLabel.toLowerCase().includes(s) ||
         r.note.toLowerCase().includes(s) ||
-        r.content.toLowerCase().includes(s)
+        (!r.shared && contentHits.has(r.ref.id))
       );
     });
-  }, [rows, q, topicF, onlyTodo]);
+  }, [rows, dq, topicF, onlyTodo, contentHits]);
 
-  const indexedCount = textMap.size;
-  const indexableCount = ownRefs.filter((r) => !r.is_dir).length;
+  const checklistRows = useMemo(() => rows.filter((r) => !r.shared), [rows]);
 
   const runIndex = async (force: boolean) => {
     if (!desktop.isElectron) {
@@ -235,6 +244,7 @@ export default function MaterialsTab({ project }: Props) {
     ids[idx] = ids[swap];
     ids[swap] = a;
     reorderFileRefs(ids);
+    clearCanvasPositionsFor(project.id, ids.map((id) => `ref:${id}`));
     bump();
   };
 
@@ -314,8 +324,7 @@ export default function MaterialsTab({ project }: Props) {
       title: '资料名称',
       width: 280,
       render: (_, row) => {
-        const s = q.trim().toLowerCase();
-        const contentHit = !!s && row.content.toLowerCase().includes(s);
+        const snippet = contentHits.get(row.ref.id);
         return (
           <div className="mat-name-cell">
             <span className="mat-icon">{row.ref.is_dir ? <FolderOutlined /> : <FileOutlined />}</span>
@@ -334,9 +343,7 @@ export default function MaterialsTab({ project }: Props) {
                 ) : null}
               </div>
               {row.note ? <div className="mat-sub">备注：{row.note}</div> : null}
-              {contentHit ? (
-                <div className="mat-sub">内容命中：{snippetAround(row.content, q, 30)}</div>
-              ) : null}
+              {snippet ? <div className="mat-sub">内容命中：{snippet}</div> : null}
               {row.shared ? <div className="mat-sub">继承自主项目的公共资料</div> : null}
             </div>
           </div>
@@ -703,24 +710,20 @@ export default function MaterialsTab({ project }: Props) {
         destroyOnClose
       >
         <div className="cv-muted" style={{ marginBottom: 8, fontSize: 12 }}>
-          勾选一批文件，可以给它们各记一条相同的待办；下面的文件待办可以直接勾选完成。
+          勾选一批文件（本项目共 {checklistRows.length} 个文件），可以给它们各记一条相同的待办；下面的文件待办可以直接勾选完成。
         </div>
         <div className="mat-checklist">
-          {filtered
-            .filter((r) => !r.shared)
-            .map((row) => (
-              <label key={row.key} className="mat-checklist-row">
-                <Checkbox
-                  checked={!!checkSel[row.ref.id]}
-                  onChange={(e) => setCheckSel((prev) => ({ ...prev, [row.ref.id]: e.target.checked }))}
-                />
-                <span className="mat-checklist-name">{row.ref.name}</span>
-                {row.openTodos > 0 ? <Tag color="orange">待办 {row.openTodos}</Tag> : <Tag>{row.topicLabel}</Tag>}
-              </label>
-            ))}
-          {filtered.filter((r) => !r.shared).length === 0 && (
-            <div className="cv-muted">当前筛选范围没有可选文件</div>
-          )}
+          {checklistRows.map((row) => (
+            <label key={row.key} className="mat-checklist-row">
+              <Checkbox
+                checked={!!checkSel[row.ref.id]}
+                onChange={(e) => setCheckSel((prev) => ({ ...prev, [row.ref.id]: e.target.checked }))}
+              />
+              <span className="mat-checklist-name">{row.ref.name}</span>
+              {row.openTodos > 0 ? <Tag color="orange">待办 {row.openTodos}</Tag> : <Tag>{row.topicLabel}</Tag>}
+            </label>
+          ))}
+          {checklistRows.length === 0 && <div className="cv-muted">这个项目还没有关联文件</div>}
         </div>
         <Space style={{ marginTop: 10, width: '100%' }}>
           <Input

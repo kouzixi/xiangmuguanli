@@ -88,6 +88,38 @@ module.exports = [
 })`,
   },
   {
+    label: 'v5-goto-node-in-group',
+    wait: 1800,
+    code: `location.hash = '#/projects/' + window.__v5.pid + '?tab=canvas&node=' + encodeURIComponent('ref:' + window.__v5.refs[1]); 'nav'`,
+  },
+  {
+    label: 'v5-node-in-group-focused',
+    wait: 600,
+    code: `JSON.stringify({
+  selectedFile: document.body.innerText.includes('sample.pdf') && document.body.innerText.includes('本机路径'),
+  expandedNodes: document.querySelectorAll('.cv-node').length,
+  errors: window.__errors
+})`,
+  },
+  {
+    label: 'v5-fit-view',
+    wait: 800,
+    code: `(function(){
+  const btn = Array.from(document.querySelectorAll('.cv-toolbar button')).find(b => (b.innerText || '').includes('适应视图'));
+  if (btn) btn.click();
+  return btn ? 'fit' : 'no-fit-btn';
+})()`,
+  },
+  {
+    label: 'v5-back-to-list-mode',
+    wait: 700,
+    code: `(function(){
+  const el = Array.from(document.querySelectorAll('.cv-toolbar button')).find(x => (x.innerText || '').includes('收成列表'));
+  if (el) el.click();
+  return el ? 'clicked' : 'no-btn';
+})()`,
+  },
+  {
     label: 'v5-click-group-node',
     wait: 700,
     code: `(function(){
@@ -103,6 +135,7 @@ module.exports = [
     code: `JSON.stringify({
   hasExpandBtn: document.body.innerText.includes('展开这 2 个文件'),
   hasItems: document.body.innerText.includes('sample.pdf') && document.body.innerText.includes('drawing-1.pdf'),
+  panel: ((document.querySelector('.cv-props') || {}).innerText || '').slice(0, 200),
   errors: window.__errors
 })`,
   },
@@ -173,8 +206,8 @@ module.exports = [
     label: 'v5-click-expand',
     wait: 900,
     code: `(function(){
-  const el = Array.from(document.querySelectorAll('.ant-segmented-item')).find(x => (x.innerText || '').includes('展开全部'));
-  if (!el) return 'no-segmented';
+  const el = Array.from(document.querySelectorAll('.cv-toolbar button')).find(x => (x.innerText || '').includes('展开全部'));
+  if (!el) return 'no-btn';
   el.click();
   return 'clicked';
 })()`,

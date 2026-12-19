@@ -1,6 +1,6 @@
 // 数据访问层：所有 SQL 都在这里，页面/组件只调用这些函数。
 // 注意：所有删除都是「软删除」（deleted_at 置时间），不真正删数据，为云同步铺路。
-import { all, count, get, run, type Param } from './query';
+import { all, count, get, run, runNoPersist, type Param } from './query';
 import { fingerprintOf, nowIso, uid } from '../utils';
 import type { DealStatus } from '../utils';
 import type {
@@ -386,6 +386,13 @@ export function updateTodo(
     file_ref_id?: string | null;
   },
 ): void {
+  // 待办换了所属项目时，自动解除原来的文件关联（文件属于旧项目）
+  if (patch.project_id !== undefined && patch.file_ref_id === undefined) {
+    const cur = get<{ project_id: string | null }>('SELECT project_id FROM todos WHERE id = ?', [id]);
+    if (cur && (cur.project_id ?? null) !== (patch.project_id ?? null)) {
+      patch = { ...patch, file_ref_id: null };
+    }
+  }
   const { sets, params } = buildPatch({ ...patch, updated_at: nowIso() });
   if (!sets.length) return;
   run(`UPDATE todos SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
@@ -742,6 +749,18 @@ export function resetCanvasPositions(projectId: string): void {
   ]);
 }
 
+/** 清除指定节点的拖拽位置（重新排序后让节点跟随新的自动布局顺序） */
+export function clearCanvasPositionsFor(projectId: string, nodeKeys: string[]): void {
+  if (!nodeKeys.length) return;
+  const t = nowIso();
+  for (const k of nodeKeys) {
+    run(
+      'UPDATE canvas_positions SET deleted_at = ?, updated_at = ? WHERE project_id = ? AND node_key = ? AND deleted_at IS NULL',
+      [t, t, projectId, k],
+    );
+  }
+}
+
 /**
  * 子项目画布继承主项目的「共享」主题（公共资料）。
  * 只取主项目里 shared=1 的主题及其所有后代主题、以及这些主题下的文件引用。
@@ -969,22 +988,29 @@ export function setFileText(
     indexed_size: number | null;
     indexed_modified: number | null;
   },
+  opts: { deferPersist?: boolean } = {},
 ): void {
   const t = nowIso();
+  const write = opts.deferPersist ? runNoPersist : run;
   const existing = get<{ ref_id: string }>('SELECT ref_id FROM file_texts WHERE ref_id = ?', [refId]);
   if (existing) {
-    run(
+    write(
       `UPDATE file_texts SET project_id = ?, content = ?, status = ?, message = ?, indexed_size = ?, indexed_modified = ?, updated_at = ?
        WHERE ref_id = ?`,
       [projectId, input.content, input.status, input.message ?? null, input.indexed_size, input.indexed_modified, t, refId],
     );
   } else {
-    run(
+    write(
       `INSERT INTO file_texts (ref_id, project_id, content, status, message, indexed_size, indexed_modified, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?,?)`,
       [refId, projectId, input.content, input.status, input.message ?? null, input.indexed_size, input.indexed_modified, t, t],
     );
   }
+}
+
+/** 已成功建立全文索引的文件数（不加载正文，轻量） */
+export function countIndexedFiles(projectId: string): number {
+  return count("SELECT COUNT(*) AS c FROM file_texts WHERE project_id = ? AND status = 'ok'", [projectId]);
 }
 
 export function deleteFileText(refId: string): void {

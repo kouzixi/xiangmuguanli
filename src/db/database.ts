@@ -105,7 +105,7 @@ export function persistNow(): Promise<void> {
 }
 
 /** 防抖持久化：一次交互里的多次写入合并成一次落盘 */
-export function persistSoon(delay = 25): void {
+export function persistSoon(delay = 120): void {
   if (persistTimer) clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
     persistTimer = null;

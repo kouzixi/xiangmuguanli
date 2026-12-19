@@ -10,7 +10,7 @@ import {
   useEdgesState,
 } from '@xyflow/react';
 import type { Edge, Node, NodeProps, NodeTypes, ReactFlowInstance } from '@xyflow/react';
-import { App, Button, Checkbox, Dropdown, Empty, Input, Modal, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Checkbox, Dropdown, Empty, Input, Modal, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import {
   AimOutlined,
   ApartmentOutlined,
@@ -46,6 +46,7 @@ import {
   reorderFileRefs,
   renumberTopicFiles,
   resetCanvasPositions,
+  clearCanvasPositionsFor,
   setCanvasColor,
   setCanvasCollapsed,
   setCanvasCollapsedBatch,
@@ -63,6 +64,7 @@ import {
 import { desktop } from '../desktop';
 import { useApp } from '../app-context';
 import { applyRelink, baseName, pickAndAddRefs } from '../db/fileOps';
+import { indexProjectFiles } from '../db/fileIndex';
 import type { CanvasMeta, FileRef, ProjectView, Topic, WebLink } from '../types';
 import {
   TOPIC_PALETTE,
@@ -757,8 +759,10 @@ export default function CanvasView({
     () =>
       built.nodes.map((n) => {
         const isFileNode = n.data.kind === 'file' || n.data.kind === 'sharedFile';
+        const isGroup = n.data.kind === 'group';
         const needOk = !onlyTodoFiles || (isFileNode && (n.data.openTodos ?? 0) > 0);
-        const dimmed = (hasQuery && !matchKeys.has(n.id)) || (onlyTodoFiles && !needOk);
+        // 大纲搜索时分组标题不把它变淡（它的子文件会高亮）
+        const dimmed = (hasQuery && !isGroup && !matchKeys.has(n.id)) || (onlyTodoFiles && !needOk);
         const hit = (hasQuery && matchKeys.has(n.id)) || (onlyTodoFiles && needOk && isFileNode);
         return {
           ...n,
@@ -818,6 +822,8 @@ export default function CanvasView({
     ids[idx] = ids[swap];
     ids[swap] = a;
     reorderFileRefs(ids);
+    // 清掉这一批文件之前的拖拽位置，否则视觉顺序不会跟着变
+    clearCanvasPositionsFor(project.id, ids.map((id) => `ref:${id}`));
     bump();
   };
 
@@ -877,11 +883,26 @@ export default function CanvasView({
   const initialFocusedRef = useRef(false);
   useEffect(() => {
     if (initialFocusedRef.current || !initialNodeKey || !rf) return;
-    if (!built.nodes.some((n) => n.id === initialNodeKey)) return;
-    initialFocusedRef.current = true;
-    const timer = setTimeout(() => selectAndFocus(initialNodeKey), 80);
-    return () => clearTimeout(timer);
-  }, [initialNodeKey, rf, built.nodes, selectAndFocus]);
+    if (built.nodes.some((n) => n.id === initialNodeKey)) {
+      initialFocusedRef.current = true;
+      const timer = setTimeout(() => selectAndFocus(initialNodeKey), 80);
+      return () => clearTimeout(timer);
+    }
+    // 目标文件在「按类型收成列表」的分组里、还没展开时：自动展开所在分组再定位
+    if (initialNodeKey.startsWith('ref:') && groupMode === 'list') {
+      const refId = initialNodeKey.slice(4);
+      const r = data.refs.find((x) => x.id === refId);
+      if (r) {
+        const topicId = r.topic_id && data.topics.some((t) => t.id === r.topic_id) ? r.topic_id : null;
+        const parentKey = topicId ? `topic:${topicId}` : 'inbox';
+        const gKey = `group:${parentKey}:${fileCategory(r.name).key}`;
+        if (data.meta.collapsed[gKey] !== false) {
+          setCanvasCollapsed(project.id, gKey, false);
+          bump();
+        }
+      }
+    }
+  }, [initialNodeKey, rf, built.nodes, selectAndFocus, groupMode, data, project.id, bump]);
 
   // ---- 弹窗状态 ----
   const [prompt, setPrompt] = useState<{
@@ -904,6 +925,12 @@ export default function CanvasView({
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // 有弹窗打开时不触发画布快捷键（避免在确认框 / 弹窗里误开待办输入框）
+      const modalOpen = Array.from(document.querySelectorAll('.ant-modal-wrap')).some((el) => {
+        const w = el as HTMLElement;
+        return w.style.display !== 'none' && w.offsetParent !== null;
+      });
+      if (modalOpen) return;
       if (e.key !== 't' && e.key !== 'T') return;
       if (e.shiftKey) {
         e.preventDefault();
@@ -995,6 +1022,16 @@ export default function CanvasView({
       message.info('所选文件都已在本项目中');
     }
     bump();
+    // 新加的文件在后台补建全文索引
+    if (res.added && desktop.isElectron) {
+      void indexProjectFiles(project.id)
+        .then((s) => {
+          if (s.indexed > 0) bump();
+        })
+        .catch(() => {
+          /* ignore */
+        });
+    }
   };
 
   const onManualOk = () => {
@@ -1281,16 +1318,33 @@ export default function CanvasView({
             </Button>
           </div>
           <div className="cv-toolbar-group">
-            <Segmented
-              size="small"
-              value={groupMode}
-              onChange={(v) => setGroupMode(v as CanvasGroupMode)}
-              options={[
-                { value: 'list', label: <Tooltip title="文件多的主题按类型收成列表，画布不再拉得很长">收成列表</Tooltip> },
-                { value: 'expanded', label: <Tooltip title="按类型分组，全部展开">展开全部文件</Tooltip> },
-                { value: 'flat', label: <Tooltip title="不分组，每个文件一个节点">平铺</Tooltip> },
-              ]}
-            />
+            <Tooltip title="文件多的主题按类型收成列表，并收起所有列表（画布不再拉得很长）">
+              <Button
+                size="small"
+                type={groupMode === 'list' ? 'primary' : 'default'}
+                onClick={() => setGroupMode('list')}
+              >
+                收成列表
+              </Button>
+            </Tooltip>
+            <Tooltip title="按类型分组，全部展开">
+              <Button
+                size="small"
+                type={groupMode === 'expanded' ? 'primary' : 'default'}
+                onClick={() => setGroupMode('expanded')}
+              >
+                展开全部文件
+              </Button>
+            </Tooltip>
+            <Tooltip title="不分组，每个文件一个节点">
+              <Button
+                size="small"
+                type={groupMode === 'flat' ? 'primary' : 'default'}
+                onClick={() => setGroupMode('flat')}
+              >
+                平铺
+              </Button>
+            </Tooltip>
             <Tooltip title="只看有未完成待办的文件（Shift+T）；选中文件后按 T 可快速记待办">
               <Button
                 size="small"
@@ -1319,6 +1373,7 @@ export default function CanvasView({
             fitViewOptions={{ padding: 0.28, maxZoom: 1.05 }}
             minZoom={0.25}
             maxZoom={1.6}
+            onlyRenderVisibleElements
             nodesConnectable={false}
             deleteKeyCode={null}
             onNodeClick={(_e, node) => setSelectedKey(node.id)}
