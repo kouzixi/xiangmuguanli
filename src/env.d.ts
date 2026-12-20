@@ -98,6 +98,33 @@ export interface DesktopBridge {
   nearbyCopyText(text: string): Promise<{ ok: boolean; error?: string }>;
   onNearbyState(cb: (state: NearbyState) => void): () => void;
   onNearbyEvent(cb: (event: NearbyEvent) => void): () => void;
+  // ---- 同步服务端 / 请求代理 ----
+  syncServerState(): Promise<SyncServerState>;
+  syncServerUpdate(patch: Partial<{ enabled: boolean; port: number; token: string; dataDir: string }>): Promise<SyncServerState>;
+  syncPickDataDir(): Promise<{ ok: boolean; canceled?: boolean; path?: string; state?: SyncServerState }>;
+  syncGenerateToken(): Promise<SyncServerState>;
+  syncRequest(opts: {
+    url: string;
+    method?: string;
+    path?: string;
+    token?: string;
+    body?: unknown;
+    timeoutMs?: number;
+  }): Promise<{ ok: boolean; status?: number; data?: unknown; error?: string }>;
+}
+
+export interface SyncServerState {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  configuredPort: number;
+  token: string;
+  dataDir: string;
+  dataFile: string;
+  changeCount: number;
+  seq: number;
+  error: string | null;
+  urls: string[];
 }
 
 export interface NearbyEvent {

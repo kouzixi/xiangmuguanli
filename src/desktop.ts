@@ -1,11 +1,27 @@
 // 桌面能力适配层：Electron 里用 preload 暴露的 window.desktop；
 // 纯浏览器（vite dev:web）下退化为 localStorage 持久化，方便快速预览界面。
-import type { AppInfo, DesktopBridge, PickedFile } from './env';
+import type { AppInfo, DesktopBridge, PickedFile, SyncServerState } from './env';
 import type { NearbyState } from './types';
+
+function emptySyncServerState(): SyncServerState {
+  return {
+    enabled: false,
+    running: false,
+    port: 0,
+    configuredPort: 0,
+    token: '',
+    dataDir: '',
+    dataFile: '',
+    changeCount: 0,
+    seq: 0,
+    error: '浏览器预览模式不支持同步服务端',
+    urls: [],
+  };
+}
 
 const EMPTY_NEARBY_STATE: NearbyState = {
   device: { deviceId: '', name: '', ip: '127.0.0.1', ips: [], nics: [], port: 0, udpPort: 0, visible: false, enabled: false },
-  settings: { name: '', visible: false, enabled: false, receiveDir: '', concurrency: 1, udpPort: 0, downloadUrl: '', manualPeers: [] },
+  settings: { name: '', visible: false, enabled: false, receiveDir: '', concurrency: 1, udpPort: 0, httpPort: 0, downloadUrl: '', manualPeers: [] },
   peers: [],
   activeTransfers: [],
   share: null,
@@ -33,7 +49,7 @@ const webFallback: DesktopBridge = {
   isElectron: false,
   async appInfo(): Promise<AppInfo> {
     return {
-      version: '2.3.0',
+      version: '2.4.0',
       name: '厦金大桥测控中心项目管理',
       electron: '',
       chrome: navigator.userAgent,
@@ -181,6 +197,21 @@ const webFallback: DesktopBridge = {
   },
   onNearbyEvent() {
     return () => {};
+  },
+  async syncServerState() {
+    return emptySyncServerState();
+  },
+  async syncServerUpdate() {
+    return emptySyncServerState();
+  },
+  async syncPickDataDir() {
+    return { ok: false, canceled: true };
+  },
+  async syncGenerateToken() {
+    return emptySyncServerState();
+  },
+  async syncRequest() {
+    return { ok: false, error: '浏览器预览模式不支持同步' };
   },
 };
 

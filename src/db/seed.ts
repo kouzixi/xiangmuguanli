@@ -22,6 +22,7 @@ export function seedDemoIfNeeded(): void {
   const projects = get<{ c: number }>('SELECT COUNT(*) AS c FROM projects WHERE deleted_at IS NULL');
   if (!projects || Number(projects.c) === 0) {
     const pid = createProject({
+      id: 'seed-xjjt-ck-project',
       name: '厦金大桥测控中心',
       code: 'XJJT-CK-01',
       client: '厦门市交通运输局 / 厦门路桥建设集团',
@@ -41,7 +42,7 @@ export function seedDemoIfNeeded(): void {
       '四、成果报告与验收',
       '五、规范与依据',
     ];
-    for (const name of topics) createTopic(pid, null, name);
+    topics.forEach((name, i) => createTopic(pid, null, name, `seed-xjjt-ck-topic-${i + 1}`));
   }
   markFlag('demo_seeded');
 }

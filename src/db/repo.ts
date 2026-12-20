@@ -174,6 +174,7 @@ export function listSubprojects(parentId: string): ProjectView[] {
 }
 
 export interface ProjectInput {
+  id?: string;
   name: string;
   code?: string | null;
   client?: string | null;
@@ -192,7 +193,7 @@ export interface ProjectInput {
 }
 
 export function createProject(input: ProjectInput): string {
-  const id = uid();
+  const id = input.id || uid();
   const t = nowIso();
   run(
     `INSERT INTO projects (id, code, name, client, stage_id, owner_id, deal_status, progress, note, parent_id, color, extra, created_at, updated_at)
@@ -474,8 +475,8 @@ export function listTopics(projectId: string): Topic[] {
   );
 }
 
-export function createTopic(projectId: string, parentId: string | null, name: string): string {
-  const id = uid();
+export function createTopic(projectId: string, parentId: string | null, name: string, fixedId?: string): string {
+  const id = fixedId || uid();
   const t = nowIso();
   const maxRow = get<{ m: number | null }>(
     'SELECT MAX(sort_order) AS m FROM topics WHERE project_id = ? AND parent_id IS ? AND deleted_at IS NULL',

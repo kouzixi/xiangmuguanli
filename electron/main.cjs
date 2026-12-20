@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const nearby = require('./nearby.cjs');
+const sync = require('./sync.cjs');
 
 let mainWindow = null;
 let updateState = { state: 'idle', message: '' };
@@ -1137,6 +1138,11 @@ if (!gotLock) {
       nearby.setupNearby({ getWindow: () => mainWindow });
     } catch (e) {
       console.error('[main] setup nearby failed', e);
+    }
+    try {
+      sync.setupSync();
+    } catch (e) {
+      console.error('[main] setup sync failed', e);
     }
     createWindow();
     app.on('activate', () => {

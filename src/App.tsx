@@ -26,6 +26,7 @@ import { indexAllFiles } from './db/fileIndex';
 import { autoBackupIfNeeded } from './db/autoBackup';
 import { seedDemoExtrasIfNeeded, seedDemoExtrasV4IfNeeded, seedDemoExtrasV5IfNeeded, seedDemoIfNeeded } from './db/seed';
 import { getProject, listLocalState, setLocalState, startNearbyTransfer, finishNearbyTransfer } from './db/repo';
+import { getSyncConfig, isSyncConfigured, syncNow } from './db/syncEngine';
 import type { AppInfo } from './env';
 import DashboardPage from './pages/DashboardPage';
 import ProjectsPage from './pages/ProjectsPage';
@@ -110,6 +111,49 @@ export default function App() {
       }
     };
   }, []);
+
+  // ---- 同步：启动时 / 每 60 秒自动同步（仅当已配置且开启自动同步）----
+  useEffect(() => {
+    if (!ready) return;
+    let stopped = false;
+    const tick = async () => {
+      try {
+        if (!isSyncConfigured()) return;
+        const cfg = getSyncConfig();
+        if (!cfg.autoSync) return;
+        const r = await syncNow();
+        if (!stopped && r.ok && (r.pulled > 0 || r.conflicts > 0)) setRev((v) => v + 1);
+      } catch {
+        /* 自动同步失败不弹窗，可在同步队列页查看 */
+      }
+    };
+    const first = setTimeout(() => void tick(), 5000);
+    const timer = setInterval(() => void tick(), 60000);
+    return () => {
+      stopped = true;
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [ready]);
+
+  // ---- 本机有写入后 4 秒尝试自动同步（只有配置了服务器且开启自动同步才生效）----
+  useEffect(() => {
+    if (!ready || rev === 0) return;
+    const timer = setTimeout(() => {
+      void (async () => {
+        try {
+          if (!isSyncConfigured()) return;
+          const cfg = getSyncConfig();
+          if (!cfg.autoSync) return;
+          const r = await syncNow();
+          if (r.ok && (r.pulled > 0 || r.conflicts > 0)) bump();
+        } catch {
+          /* ignore */
+        }
+      })();
+    }, 4000);
+    return () => clearTimeout(timer);
+  }, [rev, ready, bump]);
 
   // ---- 全局搜索面板 ----
   const [paletteOpen, setPaletteOpen] = useState(false);

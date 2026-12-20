@@ -757,7 +757,23 @@ export default function NearbyPage() {
                   style={{ width: 120 }}
                 />
               </div>
-              <div className="nb-setting-hint">修改 UDP 端口后需重启软件生效（双方需一致或使用「按地址连接」）。</div>
+              <div className="nb-setting-row nb-setting-col">
+                <label>接收端口（HTTP，固定）</label>
+                <InputNumber
+                  size="small"
+                  min={1024}
+                  max={65535}
+                  value={settings?.httpPort ?? 47811}
+                  onChange={(v) => void updateSettings({ httpPort: v ?? 47811 })}
+                  style={{ width: 120 }}
+                />
+              </div>
+              <div className="nb-setting-hint">
+                固定 HTTP 端口后，对方「按地址连接」只需填 IP 和这个端口（默认 47811），重启后依然有效；若被占用会自动改用随机端口。
+              </div>
+              <div className="nb-setting-hint">
+                修改 UDP 端口后需重启软件生效（双方需一致或使用「按地址连接」）。
+              </div>
               <div className="nb-setting-hint">
                 本机 IP：{device?.ips?.join(' / ') || '未检测到局域网地址'}
                 {device?.port ? ` · HTTP 端口：${device.port}` : ''}

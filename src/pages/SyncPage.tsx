@@ -1,9 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
-import { App, Button, Card, Col, Descriptions, Row, Space, Table, Tag, Typography } from 'antd';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { App, Button, Card, Col, Descriptions, Input, InputNumber, Row, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { CloudUploadOutlined, DownloadOutlined, ReloadOutlined, UploadOutlined, CloudDownloadOutlined, CheckCircleOutlined } from '@ant-design/icons';
+import {
+  ApiOutlined,
+  CheckCircleOutlined,
+  CloudDownloadOutlined,
+  CloudSyncOutlined,
+  CloudUploadOutlined,
+  CopyOutlined,
+  DownloadOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+  SyncOutlined,
+  UploadOutlined,
+} from '@ant-design/icons';
 import { desktop } from '../desktop';
-import type { UpdateStatus } from '../env';
+import type { UpdateStatus, SyncServerState } from '../env';
 import { useApp } from '../app-context';
 import {
   clearOutbox,
@@ -13,6 +25,7 @@ import {
   outboxTotal,
 } from '../db/repo';
 import { exportBackup, importBackup, schemaVersion } from '../db/database';
+import { getSyncStatus, setSyncConfig, syncNow, testSyncConnection } from '../db/syncEngine';
 import type { OutboxRow } from '../types';
 import { formatDateTime } from '../utils';
 
@@ -52,6 +65,41 @@ export default function SyncPage() {
   const [schemaVer, setSchemaVer] = useState(0);
   const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle', message: '' });
   const [checking, setChecking] = useState(false);
+  const [srv, setSrv] = useState<SyncServerState | null>(null);
+  const [portDraft, setPortDraft] = useState<number>(8787);
+  const [serverBusy, setServerBusy] = useState(false);
+  const [syncBusy, setSyncBusy] = useState(false);
+
+  const status = useMemo(() => getSyncStatus(), [rev]);
+  const [serverUrl, setServerUrl] = useState<string>(() => status.serverUrl);
+  const [token, setToken] = useState<string>(() => status.token);
+  const [autoSync, setAutoSync] = useState<boolean>(() => status.autoSync);
+  const [draftsInit, setDraftsInit] = useState(false);
+
+  // 首次读到本地数据库后再同步草稿（react 严格模式下避免初始空值覆盖）
+  useEffect(() => {
+    if (draftsInit) return;
+    const s = getSyncStatus();
+    setServerUrl(s.serverUrl);
+    setToken(s.token);
+    setAutoSync(s.autoSync);
+    setDraftsInit(true);
+  }, [draftsInit]);
+
+  const loadServerState = useCallback(async () => {
+    if (!isElectron) return;
+    try {
+      const s = await desktop.syncServerState();
+      setSrv(s);
+      setPortDraft(s.configuredPort || 8787);
+    } catch {
+      /* ignore */
+    }
+  }, [isElectron]);
+
+  useEffect(() => {
+    void loadServerState();
+  }, [loadServerState]);
 
   useEffect(() => {
     let off: (() => void) | undefined;
@@ -66,6 +114,27 @@ export default function SyncPage() {
     return () => off?.();
   }, []);
 
+  useEffect(() => {
+    try {
+      setSchemaVer(schemaVersion());
+    } catch {
+      setSchemaVer(0);
+    }
+  }, [rev]);
+
+  const total = useMemo(() => outboxTotal(), [rev]);
+  const stats = useMemo(() => outboxTableStats(), [rev]);
+  const rows = useMemo(() => listOutbox(80), [rev]);
+  const local = useMemo(() => listLocalState(), [rev]);
+
+  const lastResult = useMemo(() => {
+    try {
+      return JSON.parse(status.lastResult || '{}') as { pushed?: number; pulled?: number; conflicts?: number; skipped?: number };
+    } catch {
+      return {};
+    }
+  }, [status.lastResult]);
+
   const checkUpdate = async () => {
     setChecking(true);
     try {
@@ -79,43 +148,12 @@ export default function SyncPage() {
     }
   };
 
-  const total = useMemo(() => outboxTotal(), [rev]);
-  const stats = useMemo(() => outboxTableStats(), [rev]);
-  const rows = useMemo(() => listOutbox(80), [rev]);
-  const local = useMemo(() => listLocalState(), [rev]);
-
-  useEffect(() => {
-    try {
-      setSchemaVer(schemaVersion());
-    } catch {
-      setSchemaVer(0);
-    }
-  }, [rev]);
-
-  const simulateUpload = () => {
-    modal.confirm({
-      title: '模拟上传并清空待上传队列？',
-      content:
-        '真实云同步中，这一步会把 outbox 里的记录上传到云端、成功后从队列删除。当前为本地原型，只清空队列。',
-      okText: '模拟上传',
-      cancelText: '取消',
-      onOk: () => {
-        clearOutbox();
-        bump();
-        message.success('已模拟上传，待上传队列已清空');
-      },
-    });
-  };
-
   const doExport = async () => {
     setExporting(true);
     try {
       const r = await exportBackup();
-      if (r.ok) {
-        message.success('备份已导出：' + (r.path ?? ''));
-      } else if (!r.canceled) {
-        message.error('导出失败');
-      }
+      if (r.ok) message.success('备份已导出：' + (r.path ?? ''));
+      else if (!r.canceled) message.error('导出失败');
     } catch (e) {
       message.error('导出失败：' + (e instanceof Error ? e.message : String(e)));
     } finally {
@@ -126,8 +164,7 @@ export default function SyncPage() {
   const doImport = () => {
     modal.confirm({
       title: '导入数据库备份？',
-      content:
-        '导入会用备份文件完全替换当前所有数据，且不可撤销。建议先导出一份当前备份。是否继续？',
+      content: '导入会用备份文件完全替换当前所有数据，且不可撤销。建议先导出一份当前备份。是否继续？',
       okText: '导入并替换',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -141,6 +178,100 @@ export default function SyncPage() {
         }
       },
     });
+  };
+
+  const copy = async (text: string, tip: string) => {
+    if (!text) return;
+    const r = await desktop.nearbyCopyText(text);
+    if (r.ok) message.success(tip);
+    else message.error('复制失败：' + (r.error || '未知原因'));
+  };
+
+  // ---------------- 服务端操作 ----------------
+  const updateServer = async (patch: Partial<{ enabled: boolean; port: number; token: string; dataDir: string }>) => {
+    if (!isElectron) return;
+    setServerBusy(true);
+    try {
+      const s = await desktop.syncServerUpdate(patch);
+      setSrv(s);
+      if (s.error) message.warning(s.error);
+    } catch (e) {
+      message.error('保存服务端设置失败：' + (e instanceof Error ? e.message : String(e)));
+    } finally {
+      setServerBusy(false);
+    }
+  };
+
+  const pickServerDataDir = async () => {
+    if (!isElectron) return;
+    const r = await desktop.syncPickDataDir();
+    if (r.ok && r.state) {
+      setSrv(r.state);
+      message.success('服务端数据目录已更新');
+    }
+  };
+
+  const regenerateToken = () => {
+    modal.confirm({
+      title: '重新生成同步令牌？',
+      content: '重新生成后，其他电脑需要用新令牌重新填写，旧的令牌立即失效。是否继续？',
+      okText: '重新生成',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        const s = await desktop.syncGenerateToken();
+        setSrv(s);
+        message.success('同步令牌已重新生成，请把新令牌发给其他电脑');
+      },
+    });
+  };
+
+  // ---------------- 客户端操作 ----------------
+  const saveClientConfig = () => {
+    setSyncConfig({ serverUrl, token, autoSync });
+    bump();
+  };
+
+  const testConn = async () => {
+    if (!isElectron) {
+      message.info('浏览器预览模式不支持同步连接测试');
+      return;
+    }
+    const ta = token.trim();
+    setSyncConfig({ serverUrl, token: ta, autoSync });
+    bump();
+    message.info('正在测试连接…');
+    const r = await testSyncConnection(serverUrl, ta);
+    if (r.ok) message.success(`连接成功${r.name ? '（' + r.name + '）' : ''}，服务器当前 seq ${r.seq ?? 0}`);
+    else message.error(r.error || '连接失败');
+  };
+
+  const runSync = async (pushOnly = false) => {
+    if (!isElectron) {
+      message.info('浏览器预览模式不支持同步');
+      return;
+    }
+    if (!serverUrl.trim() || !token.trim()) {
+      message.warning('请先填写同步服务器地址和同步令牌');
+      return;
+    }
+    setSyncConfig({ serverUrl, token, autoSync });
+    setSyncBusy(true);
+    try {
+      const r = await syncNow({ pushOnly });
+      bump();
+      if (r.ok) {
+        message.success(
+          `同步完成：上传 ${r.pushed} 条，下载 ${r.pulled} 条${r.conflicts ? `，保留本地较新版本 ${r.conflicts} 条` : ''}`,
+        );
+      } else {
+        message.error('同步失败：' + (r.error || '未知错误'));
+      }
+    } catch (e) {
+      message.error('同步失败：' + (e instanceof Error ? e.message : String(e)));
+    } finally {
+      setSyncBusy(false);
+    }
   };
 
   const columns: ColumnsType<OutboxRow> = [
@@ -180,13 +311,13 @@ export default function SyncPage() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h2 className="page-title">同步队列（预留）</h2>
+          <h2 className="page-title">同步队列</h2>
           <div className="page-sub">
-            软删除 + 触发器登记的原则在这里可见：本地每次改动都会自动进入 sync_outbox，二期接入云端账号后即可上传
+            局域网自建同步服务：一台常开电脑开启「同步服务端」，其他电脑填地址和令牌即可双向同步所有项目数据
           </div>
         </div>
         <Space>
-          <Button icon={<ReloadOutlined />} onClick={bump}>
+          <Button icon={<ReloadOutlined />} onClick={() => { bump(); void loadServerState(); }}>
             刷新
           </Button>
           <Button icon={<UploadOutlined />} disabled={!isElectron} onClick={doImport}>
@@ -199,6 +330,180 @@ export default function SyncPage() {
       </div>
 
       <Row gutter={[14, 14]}>
+        {/* ---------- 客户端：同步到服务器 ---------- */}
+        <Col xs={24} lg={12}>
+          <Card
+            size="small"
+            title={
+              <span>
+                <CloudSyncOutlined /> 同步到服务器
+                {status.serverUrl && status.token ? <Tag color="green" style={{ marginLeft: 8 }}>已配置</Tag> : <Tag style={{ marginLeft: 8 }}>未配置</Tag>}
+              </span>
+            }
+          >
+            <div className="cv-field">
+              <label>服务器地址（对方软件的「本机作为同步服务端」里显示）</label>
+              <Input
+                value={serverUrl}
+                onChange={(e) => setServerUrl(e.target.value)}
+                placeholder="例如 http://192.168.1.100:8787"
+              />
+            </div>
+            <div className="cv-field" style={{ marginTop: 8 }}>
+              <label>同步令牌</label>
+              <Input.Password
+                value={token}
+                onChange={(e) => setToken(e.target.value)}
+                placeholder="从服务端页面复制同步令牌"
+                visibilityToggle
+              />
+            </div>
+            <div className="cv-field cv-field-inline" style={{ marginTop: 10 }}>
+              <label>自动同步（启动时 / 修改后 / 每 60 秒）</label>
+              <Switch
+                checked={autoSync}
+                onChange={(v) => {
+                  setAutoSync(v);
+                  setSyncConfig({ serverUrl, token, autoSync: v });
+                  bump();
+                }}
+              />
+            </div>
+            <Space wrap style={{ marginTop: 10 }}>
+              <Button icon={<ApiOutlined />} onClick={() => void testConn()}>
+                测试连接
+              </Button>
+              <Button icon={<SaveOutlined />} onClick={() => { saveClientConfig(); message.success('同步设置已保存'); }}>
+                保存设置
+              </Button>
+              <Button type="primary" icon={<SyncOutlined spin={syncBusy} />} loading={syncBusy} onClick={() => void runSync(false)}>
+                立即同步
+              </Button>
+              <Tooltip title="仅把本机改动上传到服务器，不拉取远端改动">
+                <Button icon={<CloudUploadOutlined />} disabled={syncBusy} onClick={() => void runSync(true)}>
+                  仅上传
+                </Button>
+              </Tooltip>
+            </Space>
+
+            <Descriptions column={1} size="small" colon={false} labelStyle={{ width: 120 }} style={{ marginTop: 12 }}>
+              <Descriptions.Item label="上次同步">
+                {status.lastAt ? formatDateTime(status.lastAt) : '还没有同步过'}
+              </Descriptions.Item>
+              <Descriptions.Item label="上次结果">
+                {status.lastError ? (
+                  <span style={{ color: '#dc2626' }}>失败：{status.lastError}</span>
+                ) : status.lastResult ? (
+                  <span>
+                    上传 {lastResult.pushed ?? 0} 条 · 下载 {lastResult.pulled ?? 0} 条
+                    {lastResult.conflicts ? ` · 保留本地较新 ${lastResult.conflicts} 条` : ''}
+                  </span>
+                ) : (
+                  '—'
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="同步游标">seq {status.cursor}</Descriptions.Item>
+              <Descriptions.Item label="本机设备号">
+                <Typography.Text code style={{ fontSize: 12 }}>
+                  {status.deviceId}
+                </Typography.Text>
+              </Descriptions.Item>
+            </Descriptions>
+            <div className="cv-muted" style={{ fontSize: 12, marginTop: 6 }}>
+              同步范围：所有项目的数据库记录（项目 / 画布 / 资料引用 / 待办 / 知识库 / 资料库条目 / 通讯录 / 审查 / 交付 / 设置等）。
+              本机的文件全文索引缓存、附近同事收发记录不会上传；项目实体文件和资料库附件不在数据库里，需要放在各电脑都能访问的共享目录。
+            </div>
+          </Card>
+        </Col>
+
+        {/* ---------- 服务端设置 ---------- */}
+        <Col xs={24} lg={12}>
+          <Card
+            size="small"
+            title={
+              <span>
+                <CloudUploadOutlined /> 本机作为同步服务端
+                {srv?.running ? <Tag color="green" style={{ marginLeft: 8 }}>运行中</Tag> : srv?.enabled ? <Tag color="red" style={{ marginLeft: 8 }}>启动失败</Tag> : <Tag style={{ marginLeft: 8 }}>未开启</Tag>}
+              </span>
+            }
+            extra={isElectron ? (
+              <Tooltip title="只在选定的那台常开电脑上开启">
+                <Switch
+                  checked={!!srv?.enabled}
+                  loading={serverBusy}
+                  onChange={(v) => void updateServer({ enabled: v })}
+                />
+              </Tooltip>
+            ) : null}
+          >
+            {srv?.error ? <div className="cv-warn">⚠ {srv.error}</div> : null}
+            <Descriptions column={1} size="small" colon={false} labelStyle={{ width: 104 }}>
+              <Descriptions.Item label="服务地址">
+                {srv?.urls && srv.urls.length ? (
+                  <Space direction="vertical" size={2}>
+                    {srv.urls.map((u) => (
+                      <span key={u}>
+                        <Typography.Text code copyable={{ text: u }} style={{ fontSize: 12 }}>
+                          {u}
+                        </Typography.Text>
+                      </span>
+                    ))}
+                  </Space>
+                ) : (
+                  <span className="cv-muted">开启后显示本机局域网地址</span>
+                )}
+              </Descriptions.Item>
+              <Descriptions.Item label="同步令牌">
+                <Space size={6} wrap>
+                  <Typography.Text code copyable={{ text: srv?.token ?? '' }} style={{ fontSize: 12 }}>
+                    {srv?.token || '—'}
+                  </Typography.Text>
+                  <Button size="small" onClick={() => void copy(srv?.token ?? '', '同步令牌已复制')}>
+                    复制
+                  </Button>
+                  <Button size="small" danger onClick={regenerateToken}>
+                    重新生成
+                  </Button>
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="监听端口">
+                <Space size={6}>
+                  <InputNumber
+                    size="small"
+                    min={1024}
+                    max={65535}
+                    value={portDraft}
+                    onChange={(v) => setPortDraft(Number(v) || 8787)}
+                    style={{ width: 100 }}
+                  />
+                  <Button size="small" onClick={() => void updateServer({ port: portDraft })}>
+                    保存端口
+                  </Button>
+                  <span className="cv-muted" style={{ fontSize: 12 }}>默认 8787</span>
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="数据目录">
+                <Space size={6} wrap>
+                  <Typography.Text code style={{ fontSize: 12 }} ellipsis={{ tooltip: srv?.dataDir }}>
+                    {srv?.dataDir || '—'}
+                  </Typography.Text>
+                  <Button size="small" onClick={() => void pickServerDataDir()}>
+                    选择
+                  </Button>
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="变更记录">
+                {srv ? `${srv.changeCount} 条 · 最新 seq ${srv.seq}` : '—'}
+              </Descriptions.Item>
+            </Descriptions>
+            <div className="cv-muted" style={{ fontSize: 12, marginTop: 6 }}>
+              把这台电脑作为中心：保持开机、不睡眠，首次启动防火墙弹窗点「允许访问」；其他电脑在左侧填写上面的服务地址 + 同步令牌即可。
+              所有项目数据都会同步；资料库附件 / 项目实体文件请放共享目录。
+            </div>
+          </Card>
+        </Col>
+
+        {/* ---------- 软件更新 ---------- */}
         <Col xs={24}>
           <Card
             size="small"
@@ -218,7 +523,7 @@ export default function SyncPage() {
             }
           >
             <Descriptions column={{ xs: 1, md: 2 }} size="small" colon={false} labelStyle={{ width: 110 }}>
-              <Descriptions.Item label="当前版本">v{info?.version ?? '2.0.1'}</Descriptions.Item>
+              <Descriptions.Item label="当前版本">v{info?.version ?? '2.4.0'}</Descriptions.Item>
               <Descriptions.Item label="更新状态">{update.message || '尚未检查'}</Descriptions.Item>
             </Descriptions>
             <div className="cv-muted" style={{ fontSize: 12 }}>
@@ -227,29 +532,7 @@ export default function SyncPage() {
           </Card>
         </Col>
 
-        <Col xs={24}>
-          <Card size="small" title="本地数据库">
-            <Descriptions column={{ xs: 1, md: 2 }} size="small" colon={false} labelStyle={{ width: 110 }}>
-              <Descriptions.Item label="运行模式">
-                {isElectron ? `桌面版（Electron ${info?.electron ?? ''}）` : '浏览器预览（localStorage 持久化）'}
-              </Descriptions.Item>
-              <Descriptions.Item label="应用版本">v{info?.version ?? '0.1.0'}</Descriptions.Item>
-              <Descriptions.Item label="数据目录" span={2}>
-                <Typography.Text code copyable={{ text: info?.dataDir ?? '' }} style={{ fontSize: 12 }}>
-                  {info?.dataDir ?? '—'}
-                </Typography.Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="数据库文件" span={2}>
-                <Typography.Text code copyable={{ text: info?.dbPath ?? '' }} style={{ fontSize: 12 }}>
-                  {info?.dbPath ?? '—'}
-                </Typography.Text>
-              </Descriptions.Item>
-              <Descriptions.Item label="数据库版本">v{schemaVer}（PRAGMA user_version）</Descriptions.Item>
-              <Descriptions.Item label="待上传变更">{total} 条</Descriptions.Item>
-            </Descriptions>
-          </Card>
-        </Col>
-
+        {/* ---------- 待上传队列明细 ---------- */}
         <Col xs={24}>
           <Card
             size="small"
@@ -263,15 +546,18 @@ export default function SyncPage() {
             }
             extra={
               <Space>
-                <Button size="small" type="primary" icon={<CloudUploadOutlined />} disabled={total === 0} onClick={simulateUpload}>
-                  模拟上传并清空队列
+                <Button size="small" icon={<SyncOutlined spin={syncBusy} />} loading={syncBusy} onClick={() => void runSync(false)}>
+                  立即同步
                 </Button>
               </Space>
             }
           >
+            <div className="cv-muted" style={{ fontSize: 12, marginBottom: 8 }}>
+              本机每次新增 / 修改 / 删除（软删除）都会自动进入这里；点「立即同步」或等自动同步上传成功后自动清空对应记录。
+            </div>
             <div className="outbox-stats">
               {stats.length === 0 ? (
-                <span className="cv-muted">队列为空（所有改动都已「上传」）</span>
+                <span className="cv-muted">队列为空（所有改动都已同步 / 尚未产生改动）</span>
               ) : (
                 stats.map((s) => (
                   <Tag key={s.tbl} color="geekblue">
@@ -292,42 +578,61 @@ export default function SyncPage() {
         </Col>
 
         <Col xs={24} lg={12}>
-          <Card size="small" title="架构说明：数据模型 + 软删除 + 触发器同步">
+          <Card size="small" title="本机数据库">
+            <Descriptions column={{ xs: 1, md: 2 }} size="small" colon={false} labelStyle={{ width: 110 }}>
+              <Descriptions.Item label="运行模式">
+                {isElectron ? `桌面版（Electron ${info?.electron ?? ''}）` : '浏览器预览（localStorage 持久化）'}
+              </Descriptions.Item>
+              <Descriptions.Item label="应用版本">v{info?.version ?? '2.4.0'}</Descriptions.Item>
+              <Descriptions.Item label="数据目录" span={2}>
+                <Typography.Text code copyable={{ text: info?.dataDir ?? '' }} style={{ fontSize: 12 }}>
+                  {info?.dataDir ?? '—'}
+                </Typography.Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="数据库文件" span={2}>
+                <Typography.Text code copyable={{ text: info?.dbPath ?? '' }} style={{ fontSize: 12 }}>
+                  {info?.dbPath ?? '—'}
+                </Typography.Text>
+              </Descriptions.Item>
+              <Descriptions.Item label="数据库版本">v{schemaVer}（PRAGMA user_version）</Descriptions.Item>
+              <Descriptions.Item label="待上传变更">{total} 条</Descriptions.Item>
+            </Descriptions>
+          </Card>
+        </Col>
+
+        <Col xs={24} lg={12}>
+          <Card size="small" title="同步实现说明">
             <ol className="arch-list">
               <li>
-                <b>统一字段</b>：所有业务表都带 <code>id / created_at / updated_at / deleted_at</code>；
-                删除一律是软删除（写 <code>deleted_at</code>），不物理删除数据。
+                <b>自动登记</b>：所有可同步表都有触发器，任何改动自动写入 <code>sync_outbox</code>，业务代码不用关心上传。
               </li>
               <li>
-                <b>自动登记</b>：每张可同步表上都挂了 <code>AFTER INSERT / AFTER UPDATE</code> 触发器，
-                任何改动自动写入 <code>sync_outbox</code>，业务代码不需要关心上传。
+                <b>推送</b>：同步时按 outbox 查出每行完整数据（含 <code>deleted_at</code> 墓碑）发给服务端，成功后只删除发送期间未再次修改的记录。
               </li>
               <li>
-                <b>防回环</b>：云端记录写入前先在 <code>sync_incoming</code> 登记同 <code>row_id + updated_at</code>，
-                触发器看到就不再登记为待上传。
+                <b>拉取</b>：按服务端递增 <code>seq</code> 游标增量拉取；写入前在 <code>sync_incoming</code> 登记防回环，按本地表结构白名单安全写入。
               </li>
               <li>
-                <b>本机状态</b>：<code>local_state</code> 只存设备号、同步游标、数据密钥等，不参与同步。
+                <b>冲突</b>：同一行两边都改时按 <code>updated_at</code> 后改覆盖（本地较新的保留本地改动）；建议各电脑开启 Windows 自动校准时间。
               </li>
               <li>
-                <b>文件身份</b>：画布里的文件引用记录 <code>path + fingerprint</code>（名称+大小+修改时间的指纹），
-                文件被移动/改名后可据此重新定位；文件本身从不复制、不移动。
+                <b>不同步</b>：<code>local_state</code>、<code>sync_outbox/incoming</code>、文件全文索引缓存 <code>file_texts</code>、附近同事收发记录 <code>nearby_transfers</code>。
               </li>
             </ol>
           </Card>
         </Col>
 
-        <Col xs={24} lg={12}>
+        <Col xs={24}>
           <Card size="small" title="本机状态 local_state">
             <Table<{ key: string; value: string }>
               rowKey="key"
               size="small"
-              pagination={false}
+              pagination={{ pageSize: 8, hideOnSinglePage: true }}
               dataSource={local}
-              locale={{ emptyText: '暂无本机状态记录（设备号、同步游标等在接入云端账号后写入）' }}
+              locale={{ emptyText: '暂无本机状态记录' }}
               columns={[
-                { title: '键', dataIndex: 'key', width: 180, render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
-                { title: '值', dataIndex: 'value', render: (v: string) => <Typography.Text ellipsis={{ tooltip: v }}>{v}</Typography.Text> },
+                { title: '键', dataIndex: 'key', width: 220, render: (v: string) => <Typography.Text code>{v}</Typography.Text> },
+                { title: '值', dataIndex: 'value', render: (v: string) => <Typography.Text ellipsis={{ tooltip: v }} style={{ maxWidth: 700 }}>{v}</Typography.Text> },
               ]}
             />
           </Card>

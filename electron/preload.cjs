@@ -65,4 +65,10 @@ contextBridge.exposeInMainWorld('desktop', {
     ipcRenderer.on('nearby:event', listener);
     return () => ipcRenderer.removeListener('nearby:event', listener);
   },
+  // ---- 同步服务端 / 请求代理 ----
+  syncServerState: () => ipcRenderer.invoke('sync:server-state'),
+  syncServerUpdate: (patch) => ipcRenderer.invoke('sync:server-update', patch),
+  syncPickDataDir: () => ipcRenderer.invoke('sync:pick-data-dir'),
+  syncGenerateToken: () => ipcRenderer.invoke('sync:server-generate-token'),
+  syncRequest: (opts) => ipcRenderer.invoke('sync:request', opts),
 });

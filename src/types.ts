@@ -527,6 +527,7 @@ export interface NearbyState {
     receiveDir: string;
     concurrency: number;
     udpPort: number;
+    httpPort: number;
     downloadUrl: string;
     manualPeers: Array<{ ip: string; port: number }>;
   };

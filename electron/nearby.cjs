@@ -56,6 +56,7 @@ function defaultSettings() {
     receiveDir: path.join(app.getPath('downloads'), '厦金大桥测控中心接收'),
     concurrency: 2,
     udpPort: DEFAULT_UDP_PORT,
+    httpPort: 47811,
     manualPeers: [],
     downloadUrl: 'https://github.com/kouzixi/xiangmuguanli/releases',
   };
@@ -75,6 +76,7 @@ function loadSettings() {
   if (!Array.isArray(settings.manualPeers)) settings.manualPeers = [];
   settings.concurrency = Math.max(1, Math.min(4, Number(settings.concurrency) || 2));
   settings.udpPort = Math.max(1024, Math.min(65535, Number(settings.udpPort) || DEFAULT_UDP_PORT));
+  settings.httpPort = Math.max(1024, Math.min(65535, Number(settings.httpPort) || 47811));
   if (!settings.receiveDir) settings.receiveDir = def.receiveDir;
   saveSettings();
 }
@@ -238,6 +240,7 @@ function getPublicState() {
       receiveDir: settings.receiveDir,
       concurrency: settings.concurrency,
       udpPort: settings.udpPort,
+      httpPort: settings.httpPort,
       downloadUrl: settings.downloadUrl,
       manualPeers: settings.manualPeers,
     },
@@ -886,9 +889,9 @@ async function handleHttp(req, res) {
   res.end('Not Found');
 }
 
-function startHttpServer() {
+function startHttpServer(forceRandom = false) {
   if (httpServer) return;
-  httpServer = http.createServer((req, res) => {
+  const server = http.createServer((req, res) => {
     handleHttp(req, res).catch((e) => {
       console.error('[nearby] http handler error', e);
       try {
@@ -899,15 +902,27 @@ function startHttpServer() {
       }
     });
   });
-  httpServer.on('error', (e) => {
-    console.error('[nearby] http server error', e);
-    httpServer = null;
+  httpServer = server;
+  server.on('error', (e) => {
+    console.error('[nearby] http server error', e && e.message ? e.message : e);
+    try {
+      server.close();
+    } catch {
+      /* ignore */
+    }
+    if (httpServer === server) httpServer = null;
     httpPort = 0;
+    if (e && e.code === 'EADDRINUSE' && !forceRandom) {
+      // 固定端口被占用时回退到随机端口，保证功能可用
+      startHttpServer(true);
+      return;
+    }
     scheduleEmit();
   });
-  httpServer.listen(0, '0.0.0.0', () => {
+  const port = forceRandom ? 0 : settings.httpPort;
+  server.listen(port, '0.0.0.0', () => {
     try {
-      httpPort = httpServer.address().port;
+      httpPort = server.address().port;
     } catch {
       httpPort = 0;
     }
@@ -1323,6 +1338,16 @@ function setupNearby(opts = {}) {
       applyEnabled();
     }
     if (patch.concurrency !== undefined) settings.concurrency = Math.max(1, Math.min(4, Number(patch.concurrency) || 2));
+    if (patch.httpPort !== undefined) {
+      const next = Math.max(1024, Math.min(65535, Number(patch.httpPort) || 47811));
+      if (next !== settings.httpPort) {
+        settings.httpPort = next;
+        if (settings.enabled) {
+          stopHttpServer();
+          startHttpServer();
+        }
+      }
+    }
     if (typeof patch.receiveDir === 'string' && patch.receiveDir.trim()) {
       settings.receiveDir = patch.receiveDir.trim();
       ensureDir(settings.receiveDir);

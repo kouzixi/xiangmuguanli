@@ -5,6 +5,7 @@ import './styles.css';
 import App from './App';
 import * as repoApi from './db/repo';
 import * as fileIndexApi from './db/fileIndex';
+import * as syncApi from './db/syncEngine';
 import * as databaseApi from './db/database';
 import { desktop as desktopApi } from './desktop';
 
@@ -12,6 +13,7 @@ import { desktop as desktopApi } from './desktop';
 (window as unknown as { __pk?: unknown }).__pk = {
   repo: repoApi,
   fileIndex: fileIndexApi,
+  sync: syncApi,
   database: databaseApi,
   desktop: desktopApi,
 };
