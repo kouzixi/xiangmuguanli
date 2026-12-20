@@ -278,7 +278,72 @@ async function handleRequest(req, res) {
   const urlObj = new URL(req.url || '/', 'http://localhost');
   const pathname = urlObj.pathname;
 
-  // 鉴权（除根路径简单说明外，所有接口都要令牌）
+  // ---- 软件更新（内网更新源；electron-updater generic provider 会直接 GET latest.yml 和安装包，不需要令牌）----
+  if (req.method === 'GET' && pathname === '/api/update/latest.yml') {
+    const root = storageRoot();
+    if (!root) {
+      sendJson(res, 404, { ok: false, error: '服务端未设置共享存储目录' });
+      return;
+    }
+    try {
+      const data = fs.readFileSync(path.join(root, 'updates', 'latest.yml'));
+      res.writeHead(200, {
+        'Content-Type': 'text/yaml; charset=utf-8',
+        'Content-Length': data.length,
+        'Cache-Control': 'no-store',
+      });
+      res.end(data);
+    } catch {
+      sendJson(res, 404, { ok: false, error: '服务器还没有放置更新文件（D:\\xiangmuguanli\\updates\\latest.yml）' });
+    }
+    return;
+  }
+  if (req.method === 'GET' && pathname.startsWith('/api/update/')) {
+    let name = '';
+    try {
+      name = decodeURIComponent(pathname.slice('/api/update/'.length));
+    } catch {
+      name = '';
+    }
+    if (!name || name.includes('/') || name.includes('\\') || name.includes('..')) {
+      sendJson(res, 400, { ok: false, error: '文件名无效' });
+      return;
+    }
+    const root = storageRoot();
+    if (!root) {
+      sendJson(res, 404, { ok: false, error: '服务端未设置共享存储目录' });
+      return;
+    }
+    const abs = path.join(root, 'updates', name);
+    let st;
+    try {
+      st = fs.statSync(abs);
+    } catch {
+      sendJson(res, 404, { ok: false, error: '更新文件不存在' });
+      return;
+    }
+    if (!st.isFile()) {
+      sendJson(res, 404, { ok: false, error: '更新文件不存在' });
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': st.size,
+      'Cache-Control': 'no-store',
+    });
+    const rs = fs.createReadStream(abs);
+    rs.on('error', () => {
+      try {
+        res.destroy();
+      } catch {
+        /* ignore */
+      }
+    });
+    rs.pipe(res);
+    return;
+  }
+
+  // 鉴权（除更新文件 / 根路径外，所有接口都要令牌）
   const token = String(req.headers['x-sync-token'] || '');
   if (token !== settings.token) {
     sendJson(res, 401, { ok: false, error: '同步令牌不正确' });

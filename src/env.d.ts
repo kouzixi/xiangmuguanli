@@ -54,7 +54,7 @@ export interface DesktopBridge {
   dbExport(bytes: Uint8Array): Promise<{ ok: boolean; canceled?: boolean; path?: string }>;
   dbImport(): Promise<{ ok: boolean; canceled?: boolean; path?: string; bytes?: Uint8Array; error?: string }>;
   updateStatus(): Promise<UpdateStatus>;
-  checkForUpdates(): Promise<UpdateStatus>;
+  checkForUpdates(opts?: { lanUrl?: string }): Promise<UpdateStatus>;
   installUpdate(): Promise<{ ok: boolean; error?: string }>;
   onUpdateStatus(cb: (status: UpdateStatus) => void): () => void;
   pickFiles(): Promise<PickedFile[]>;

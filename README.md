@@ -7,6 +7,17 @@
 
 ---
 
+## ★ v2.6.0 更新（内网自动升级：局域网同步服务端作为更新源）
+
+- 同步服务端新增更新文件接口（不需要令牌，方便 electron-updater 读取）：
+  - `GET /api/update/latest.yml` 与 `GET /api/update/<文件名>`，文件放在共享存储根目录的 `updates\` 下（如 `D:\xiangmuguanli\updates\`）；
+- 客户端「同步队列 → 软件更新 → 检查更新」：已配置同步服务器时优先走内网更新（`electron-updater` generic provider 指向 `http://服务器:8787/api/update`）；
+- 应用启动 9 秒后如果配置了同步服务器会自动检查内网更新，有新版本自动下载（带进度、SHA-512 校验），完成后在同步队列页点「重启安装」自动覆盖升级（不需要先卸载旧版本；用户数据在 `%APPDATA%` 不受影响）；
+- 未配置同步服务器时保持原来的 GitHub Releases 自动更新；
+- 发布新版本流程（内网）：打包后把 `XJJT-Setup-<版本>.exe`、`.blockmap`、`latest.yml` 放进服务器 `D:\xiangmuguanli\updates\` 覆盖旧文件即可，各电脑下次检查/启动即可升级。
+
+---
+
 ## ★ v2.5.0 更新（资料实体文件同步：服务器共享目录 + 分块/断点续传/校验/去重/三级路径解析）
 
 1. **服务器端共享存储（默认自动识别 `D:\xiangmuguanli`）**

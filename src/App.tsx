@@ -113,6 +113,24 @@ export default function App() {
     };
   }, []);
 
+  // ---- 配了局域网同步服务器时，启动后自动检查内网更新（有新版本自动下载，完成后到同步队列点重启安装）----
+  useEffect(() => {
+    if (!ready || !isElectron) return;
+    const timer = setTimeout(() => {
+      try {
+        if (!isSyncConfigured()) return;
+        const cfg = getSyncConfig();
+        if (!cfg.serverUrl) return;
+        void desktop.checkForUpdates({ lanUrl: cfg.serverUrl }).catch(() => {
+          /* ignore */
+        });
+      } catch {
+        /* ignore */
+      }
+    }, 9000);
+    return () => clearTimeout(timer);
+  }, [ready, isElectron]);
+
   // ---- 同步：启动时 / 每 60 秒自动同步（仅当已配置且开启自动同步）----
   useEffect(() => {
     if (!ready) return;

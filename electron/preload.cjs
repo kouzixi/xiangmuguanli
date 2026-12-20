@@ -10,7 +10,7 @@ contextBridge.exposeInMainWorld('desktop', {
   dbExport: (bytes) => ipcRenderer.invoke('db:export', bytes),
   dbImport: () => ipcRenderer.invoke('db:import'),
   updateStatus: () => ipcRenderer.invoke('app:update-status'),
-  checkForUpdates: () => ipcRenderer.invoke('app:update-check'),
+  checkForUpdates: (opts) => ipcRenderer.invoke('app:update-check', opts),
   installUpdate: () => ipcRenderer.invoke('app:update-install'),
   onUpdateStatus: (cb) => {
     const listener = (_e, status) => cb(status);

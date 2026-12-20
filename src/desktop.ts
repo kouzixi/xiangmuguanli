@@ -51,7 +51,7 @@ const webFallback: DesktopBridge = {
   isElectron: false,
   async appInfo(): Promise<AppInfo> {
     return {
-      version: '2.5.0',
+      version: '2.6.0',
       name: '厦金大桥测控中心项目管理',
       electron: '',
       chrome: navigator.userAgent,

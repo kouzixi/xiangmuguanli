@@ -154,7 +154,9 @@ export default function SyncPage() {
   const checkUpdate = async () => {
     setChecking(true);
     try {
-      const r = await desktop.checkForUpdates();
+      const cfg = getSyncStatus();
+      const lanBase = cfg.serverUrl || (srv && srv.enabled && srv.port ? `http://127.0.0.1:${srv.port}` : '');
+      const r = await desktop.checkForUpdates(lanBase ? { lanUrl: lanBase } : undefined);
       setUpdate(r);
       if (r.state === 'latest') message.success('当前已是最新版本');
       else if (r.state === 'error' || r.state === 'dev') message.info(r.message);
@@ -636,11 +638,12 @@ export default function SyncPage() {
             }
           >
             <Descriptions column={{ xs: 1, md: 2 }} size="small" colon={false} labelStyle={{ width: 110 }}>
-              <Descriptions.Item label="当前版本">v{info?.version ?? '2.4.0'}</Descriptions.Item>
+              <Descriptions.Item label="当前版本">v{info?.version ?? '2.6.0'}</Descriptions.Item>
               <Descriptions.Item label="更新状态">{update.message || '尚未检查'}</Descriptions.Item>
             </Descriptions>
             <div className="cv-muted" style={{ fontSize: 12 }}>
-              安装版启动时自动检查 GitHub Releases 上的新版本；新版本会自动下载，下载完成后点「重启安装」完成升级。
+              配了同步服务器时会优先从局域网服务器更新：把新版本的 <code>XJJT-Setup-版本.exe</code>、<code>.blockmap</code>、<code>latest.yml</code> 放到服务器 <code>D:\\xiangmuguanli\\updates\\</code> 目录即可；
+              各电脑点「检查更新」自动下载，完成后点「重启安装」自动覆盖升级（不需要先卸载旧版本，用户数据在 %APPDATA% 不会丢）。未配服务器时走 GitHub Releases。
             </div>
           </Card>
         </Col>
@@ -696,7 +699,7 @@ export default function SyncPage() {
               <Descriptions.Item label="运行模式">
                 {isElectron ? `桌面版（Electron ${info?.electron ?? ''}）` : '浏览器预览（localStorage 持久化）'}
               </Descriptions.Item>
-              <Descriptions.Item label="应用版本">v{info?.version ?? '2.4.0'}</Descriptions.Item>
+              <Descriptions.Item label="应用版本">v{info?.version ?? '2.6.0'}</Descriptions.Item>
               <Descriptions.Item label="数据目录" span={2}>
                 <Typography.Text code copyable={{ text: info?.dataDir ?? '' }} style={{ fontSize: 12 }}>
                   {info?.dataDir ?? '—'}

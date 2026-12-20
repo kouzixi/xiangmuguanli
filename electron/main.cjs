@@ -690,16 +690,29 @@ function findWasm() {
 
 function registerIpc() {
   ipcMain.handle('app:update-status', () => updateState);
-  ipcMain.handle('app:update-check', async () => {
+  ipcMain.handle('app:update-check', async (_e, opts) => {
     if (!app.isPackaged) {
       updateState = { state: 'dev', message: '开发模式不检查更新（打包安装后生效）' };
       return updateState;
     }
     try {
+      // opts.lanUrl：从局域网同步服务端检查更新（D:\xiangmuguanli\updates 下的 latest.yml）
+      if (opts && opts.lanUrl) {
+        let base = String(opts.lanUrl).trim().replace(/\/+$/, '');
+        if (!base) throw new Error('同步服务器地址为空');
+        if (!/^https?:\/\//i.test(base)) base = 'http://' + base;
+        autoUpdater.setFeedURL({ provider: 'generic', url: base + '/api/update' });
+        updateState = { state: 'checking', message: '正在从局域网服务器检查更新…' };
+        sendUpdate(updateState);
+      } else {
+        updateState = { state: 'checking', message: '正在检查更新…' };
+        sendUpdate(updateState);
+      }
       await autoUpdater.checkForUpdates();
       return updateState;
     } catch (e) {
       updateState = { state: 'error', message: '检查更新失败：' + (e && e.message ? e.message : String(e)) };
+      sendUpdate(updateState);
       return updateState;
     }
   });
