@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { App, Button, Card, Col, Descriptions, Input, InputNumber, Row, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Card, Col, Descriptions, Input, InputNumber, Progress, Row, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
   ApiOutlined,
@@ -13,6 +13,9 @@ import {
   SaveOutlined,
   SyncOutlined,
   UploadOutlined,
+  FolderOutlined,
+  FolderOpenOutlined,
+  FileOutlined,
 } from '@ant-design/icons';
 import { desktop } from '../desktop';
 import type { UpdateStatus, SyncServerState } from '../env';
@@ -26,8 +29,9 @@ import {
 } from '../db/repo';
 import { exportBackup, importBackup, schemaVersion } from '../db/database';
 import { getSyncStatus, setSyncConfig, syncNow, testSyncConnection } from '../db/syncEngine';
+import { countPendingUploads, enqueuePendingUploads, getFileProgressList, subscribeFileProgress, type FileProgress } from '../db/fileSync';
 import type { OutboxRow } from '../types';
-import { formatDateTime } from '../utils';
+import { formatBytes, formatDateTime } from '../utils';
 
 const TBL_LABEL: Record<string, string> = {
   stages: '阶段',
@@ -67,6 +71,9 @@ export default function SyncPage() {
   const [checking, setChecking] = useState(false);
   const [srv, setSrv] = useState<SyncServerState | null>(null);
   const [portDraft, setPortDraft] = useState<number>(8787);
+  const [storageDraft, setStorageDraft] = useState('');
+  const [shareUnc, setShareUnc] = useState(() => getSyncStatus().shareUnc);
+  const [progressList, setProgressList] = useState<FileProgress[]>(() => getFileProgressList());
   const [serverBusy, setServerBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
 
@@ -83,6 +90,7 @@ export default function SyncPage() {
     setServerUrl(s.serverUrl);
     setToken(s.token);
     setAutoSync(s.autoSync);
+    setShareUnc(s.shareUnc);
     setDraftsInit(true);
   }, [draftsInit]);
 
@@ -92,6 +100,7 @@ export default function SyncPage() {
       const s = await desktop.syncServerState();
       setSrv(s);
       setPortDraft(s.configuredPort || 8787);
+      setStorageDraft(s.storageRoot || '');
     } catch {
       /* ignore */
     }
@@ -100,6 +109,13 @@ export default function SyncPage() {
   useEffect(() => {
     void loadServerState();
   }, [loadServerState]);
+
+  useEffect(() => {
+    const off = subscribeFileProgress(() => setProgressList(getFileProgressList()));
+    return off;
+  }, []);
+
+  const pendingFiles = useMemo(() => countPendingUploads(), [rev]);
 
   useEffect(() => {
     let off: (() => void) | undefined;
@@ -188,7 +204,7 @@ export default function SyncPage() {
   };
 
   // ---------------- 服务端操作 ----------------
-  const updateServer = async (patch: Partial<{ enabled: boolean; port: number; token: string; dataDir: string }>) => {
+  const updateServer = async (patch: Partial<{ enabled: boolean; port: number; token: string; dataDir: string; storageRoot: string }>) => {
     if (!isElectron) return;
     setServerBusy(true);
     try {
@@ -211,6 +227,16 @@ export default function SyncPage() {
     }
   };
 
+  const pickStorageRoot = async () => {
+    if (!isElectron) return;
+    const r = await desktop.syncPickStorageRoot();
+    if (r.ok && r.state) {
+      setSrv(r.state);
+      setStorageDraft(r.state.storageRoot || '');
+      message.success('共享目录已设置');
+    }
+  };
+
   const regenerateToken = () => {
     modal.confirm({
       title: '重新生成同步令牌？',
@@ -228,7 +254,7 @@ export default function SyncPage() {
 
   // ---------------- 客户端操作 ----------------
   const saveClientConfig = () => {
-    setSyncConfig({ serverUrl, token, autoSync });
+    setSyncConfig({ serverUrl, token, autoSync, shareUnc });
     bump();
   };
 
@@ -238,7 +264,7 @@ export default function SyncPage() {
       return;
     }
     const ta = token.trim();
-    setSyncConfig({ serverUrl, token: ta, autoSync });
+    setSyncConfig({ serverUrl, token: ta, autoSync, shareUnc });
     bump();
     message.info('正在测试连接…');
     const r = await testSyncConnection(serverUrl, ta);
@@ -255,12 +281,13 @@ export default function SyncPage() {
       message.warning('请先填写同步服务器地址和同步令牌');
       return;
     }
-    setSyncConfig({ serverUrl, token, autoSync });
+    setSyncConfig({ serverUrl, token, autoSync, shareUnc });
     setSyncBusy(true);
     try {
       const r = await syncNow({ pushOnly });
       bump();
       if (r.ok) {
+        void enqueuePendingUploads();
         message.success(
           `同步完成：上传 ${r.pushed} 条，下载 ${r.pulled} 条${r.conflicts ? `，保留本地较新版本 ${r.conflicts} 条` : ''}`,
         );
@@ -367,6 +394,14 @@ export default function SyncPage() {
                   setSyncConfig({ serverUrl, token, autoSync: v });
                   bump();
                 }}
+              />
+            </div>
+            <div className="cv-field" style={{ marginTop: 8 }}>
+              <label>共享 UNC 路径（可选：填 \\服务器IP\共享名，大文件可直接打开不走下载）</label>
+              <Input
+                value={shareUnc}
+                onChange={(e) => setShareUnc(e.target.value)}
+                placeholder="例如 \\\\192.168.1.100\\xiangmuguanli"
               />
             </div>
             <Space wrap style={{ marginTop: 10 }}>
@@ -492,6 +527,24 @@ export default function SyncPage() {
                   </Button>
                 </Space>
               </Descriptions.Item>
+              <Descriptions.Item label="共享存储目录">
+                <Space size={6} wrap>
+                  <Input
+                    size="small"
+                    style={{ width: 210 }}
+                    value={storageDraft}
+                    onChange={(e) => setStorageDraft(e.target.value)}
+                    placeholder="例如 D:\\xiangmuguanli"
+                  />
+                  <Button size="small" onClick={() => void updateServer({ storageRoot: storageDraft })}>
+                    保存
+                  </Button>
+                  <Button size="small" onClick={() => void pickStorageRoot()}>
+                    选择
+                  </Button>
+                  {srv?.storageReady ? <Tag color="green">就绪</Tag> : <Tag color="orange">未设置</Tag>}
+                </Space>
+              </Descriptions.Item>
               <Descriptions.Item label="变更记录">
                 {srv ? `${srv.changeCount} 条 · 最新 seq ${srv.seq}` : '—'}
               </Descriptions.Item>
@@ -500,6 +553,66 @@ export default function SyncPage() {
               把这台电脑作为中心：保持开机、不睡眠，首次启动防火墙弹窗点「允许访问」；其他电脑在左侧填写上面的服务地址 + 同步令牌即可。
               所有项目数据都会同步；资料库附件 / 项目实体文件请放共享目录。
             </div>
+          </Card>
+        </Col>
+
+        {/* ---------- 资料文件同步 ---------- */}
+        <Col xs={24}>
+          <Card
+            size="small"
+            title={
+              <span>
+                <CloudUploadOutlined /> 资料文件同步
+                <Tag color={pendingFiles > 0 ? 'processing' : 'default'} style={{ marginLeft: 8 }}>
+                  待上传 {pendingFiles} 个文件
+                </Tag>
+              </span>
+            }
+            extra={
+              <Button size="small" icon={<FolderOpenOutlined />} disabled={!isElectron} onClick={() => void desktop.nearbyOpenReceiveDir()}>
+                打开接收目录
+              </Button>
+            }
+          >
+            <div className="cv-muted" style={{ fontSize: 12, marginBottom: 8 }}>
+              项目资料和资料库附件的实体文件会通过独立通道上传到服务端共享目录（materials / library）：
+              流式分块（8MB）、断点续传、SHA-256 校验、相同内容去重；其他电脑打开时按「本机原路径 → 共享 UNC 路径 → 从服务器下载缓存」三级解析。
+              当前服务端共享目录：{srv?.storageRoot ? <Typography.Text code>{srv.storageRoot}</Typography.Text> : <span style={{ color: '#d97706' }}>未设置（在右侧服务端卡片里填写 D:\\xiangmuguanli）</span>}
+            </div>
+            {progressList.filter((p) => p.phase !== 'done' && p.phase !== 'exists').length > 0 ? (
+              <div className="nb-active-list">
+                {progressList
+                  .filter((p) => p.phase !== 'done' && p.phase !== 'exists')
+                  .map((p) => {
+                    const percent = p.total > 0 ? Math.min(100, Math.round((p.loaded / p.total) * 100)) : 0;
+                    return (
+                      <div key={p.taskId} className="nb-active-row">
+                        <div className="nb-active-head">
+                          <Tag color={p.direction === 'upload' ? 'blue' : 'purple'}>
+                            {p.direction === 'upload' ? '上传' : '下载'}
+                          </Tag>
+                          <FileOutlined />
+                          <span className="nb-active-name" title={p.name}>
+                            {p.name}
+                          </span>
+                          <span className="nb-active-stat">
+                            {p.phase === 'hashing'
+                              ? `校验中 ${Math.round((p.loaded / Math.max(1, p.total)) * 100)}%`
+                              : p.phase === 'failed'
+                                ? `失败：${p.error || '未知错误'}`
+                                : `${formatBytes(p.loaded)} / ${formatBytes(p.total)}${p.speed > 0 ? ` · ${formatBytes(p.speed)}/s` : ''}`}
+                          </span>
+                        </div>
+                        <Progress percent={percent} size="small" status={p.phase === 'failed' ? 'exception' : 'active'} />
+                      </div>
+                    );
+                  })}
+              </div>
+            ) : (
+              <div className="cv-muted" style={{ fontSize: 12 }}>
+                {pendingFiles > 0 ? '正在排队准备上传…' : '当前没有正在传输的文件（新添加的资料会在同步后自动上传）。'}
+              </div>
+            )}
           </Card>
         </Col>
 

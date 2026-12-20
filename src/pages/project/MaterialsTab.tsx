@@ -44,6 +44,7 @@ import {
   toggleTodo,
 } from '../../db/repo';
 import { indexProjectFiles } from '../../db/fileIndex';
+import { resolveFileRefPath } from '../../db/fileSync';
 import { addPickedRefs, applyRelink } from '../../db/fileOps';
 import type { FileRef, ProjectView, VersionGroup } from '../../types';
 import { formatBytes, formatDateTime } from '../../utils';
@@ -267,13 +268,36 @@ export default function MaterialsTab({ project }: Props) {
   };
 
   // ---------------- 文件操作 ----------------
-  const openFile = async (p: string) => {
+  const openPathByString = async (p: string) => {
     if (!desktop.isElectron) {
       message.info('浏览器预览模式不支持打开本地文件');
       return;
     }
     const r = await desktop.openPath(p);
     if (!r.ok) message.warning('无法打开：' + (r.error ?? '路径不存在'));
+  };
+
+  const openFile = async (row: MatRow) => {
+    if (!desktop.isElectron) {
+      message.info('浏览器预览模式不支持打开本地文件');
+      return;
+    }
+    const resolved = await resolveFileRefPath(row.ref);
+    if (!resolved.ok || !resolved.path) {
+      message.warning(resolved.error || '无法获取文件');
+      return;
+    }
+    const r = await desktop.openPath(resolved.path);
+    if (!r.ok) message.warning('无法打开：' + (r.error ?? '路径不存在'));
+  };
+
+  const previewRowFile = async (row: MatRow) => {
+    const resolved = await resolveFileRefPath(row.ref);
+    if (!resolved.ok || !resolved.path) {
+      message.warning(resolved.error || '无法获取文件');
+      return;
+    }
+    setPreview({ open: true, path: resolved.path, name: row.ref.name });
   };
 
   const addFiles = async (kind: 'files' | 'folders') => {
@@ -380,10 +404,23 @@ export default function MaterialsTab({ project }: Props) {
     },
     {
       title: '状态',
-      width: 84,
+      width: 128,
       render: (_, row) => {
-        if (row.shared) return <Tag>公共</Tag>;
+        if (row.shared && !row.ref.storage_path) return <Tag>公共</Tag>;
         const e = existsMap[row.ref.id];
+        if (row.ref.storage_path) {
+          if (e === true) return (
+            <Space size={4} wrap>
+              <Tag color="green">存在</Tag>
+              <Tag color="blue">已同步</Tag>
+            </Space>
+          );
+          return (
+            <Space size={4} wrap>
+              <Tag color="blue">服务器已有</Tag>
+            </Space>
+          );
+        }
         if (e === undefined) return <Tag>未检查</Tag>;
         return e ? <Tag color="green">存在</Tag> : <Tag color="red">已丢失</Tag>;
       },
@@ -399,12 +436,12 @@ export default function MaterialsTab({ project }: Props) {
                 type="text"
                 size="small"
                 icon={<EyeOutlined />}
-                onClick={() => setPreview({ open: true, path: row.ref.path, name: row.ref.name })}
+                onClick={() => void previewRowFile(row)}
               />
             </Tooltip>
           )}
           <Tooltip title="用系统程序打开">
-            <Button type="text" size="small" icon={<FolderOpenOutlined />} onClick={() => void openFile(row.ref.path)} />
+            <Button type="text" size="small" icon={<FolderOpenOutlined />} onClick={() => void openFile(row)} />
           </Tooltip>
           <Tooltip title="在画布中定位">
             <Button type="text" size="small" icon={<ApartmentOutlined />} onClick={() => goCanvasNode(row)} />
@@ -539,7 +576,7 @@ export default function MaterialsTab({ project }: Props) {
                   </button>
                 </Tooltip>
                 <Tooltip title="用系统程序打开">
-                  <button type="button" className="icon-btn" onClick={() => void openFile(m.path)}>
+                  <button type="button" className="icon-btn" onClick={() => void openPathByString(m.path)}>
                     <FolderOpenOutlined />
                   </button>
                 </Tooltip>

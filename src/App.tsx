@@ -27,6 +27,7 @@ import { autoBackupIfNeeded } from './db/autoBackup';
 import { seedDemoExtrasIfNeeded, seedDemoExtrasV4IfNeeded, seedDemoExtrasV5IfNeeded, seedDemoIfNeeded } from './db/seed';
 import { getProject, listLocalState, setLocalState, startNearbyTransfer, finishNearbyTransfer } from './db/repo';
 import { getSyncConfig, isSyncConfigured, syncNow } from './db/syncEngine';
+import { initFileSyncEvents, setFileSyncNotifier, enqueuePendingUploads } from './db/fileSync';
 import type { AppInfo } from './env';
 import DashboardPage from './pages/DashboardPage';
 import ProjectsPage from './pages/ProjectsPage';
@@ -122,6 +123,7 @@ export default function App() {
         const cfg = getSyncConfig();
         if (!cfg.autoSync) return;
         const r = await syncNow();
+        if (r.ok) void enqueuePendingUploads();
         if (!stopped && r.ok && (r.pulled > 0 || r.conflicts > 0)) setRev((v) => v + 1);
       } catch {
         /* 自动同步失败不弹窗，可在同步队列页查看 */
@@ -146,6 +148,7 @@ export default function App() {
           const cfg = getSyncConfig();
           if (!cfg.autoSync) return;
           const r = await syncNow();
+          if (r.ok) void enqueuePendingUploads();
           if (r.ok && (r.pulled > 0 || r.conflicts > 0)) bump();
         } catch {
           /* ignore */
@@ -196,6 +199,15 @@ export default function App() {
         if (cancelled) return;
         // 订阅附近同事的传输历史事件，写入本机数据库
         if (desktop.isElectron) {
+          initFileSyncEvents();
+          setFileSyncNotifier(() => {
+            bump();
+            if (isSyncConfigured()) {
+              void syncNow().then((r) => {
+                if (r.ok && (r.pulled > 0 || r.conflicts > 0)) setRev((v) => v + 1);
+              });
+            }
+          });
           offNearby = desktop.onNearbyEvent((ev) => {
             try {
               if (ev.type === 'transfer-start' && ev.item) {

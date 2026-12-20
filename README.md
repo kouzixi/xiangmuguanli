@@ -7,6 +7,41 @@
 
 ---
 
+## ★ v2.5.0 更新（资料实体文件同步：服务器共享目录 + 分块/断点续传/校验/去重/三级路径解析）
+
+1. **服务器端共享存储（默认自动识别 `D:\xiangmuguanli`）**
+   - 同步服务端新增 `storageRoot`（如 `D:\xiangmuguanli`），文件分别存入 `materials\`（项目资料）和 `library\`（资料库附件）；变更日志若检测到 `D:\xiangmuguanli\sync-data` 会自动用它作为服务端数据目录；
+   - 服务端文件接口（均需 `X-Sync-Token`）：
+     - `POST /api/files/init`：按 SHA-256 查重，已存在直接秒传复用；否则返回断点续传偏移与 8MB 分片大小；
+     - `POST /api/files/chunk?sha256=&offset=&size=`：流式分片追加写入 `.sync-tmp/<sha>.part`，支持偏移校验与断点续传；
+     - `POST /api/files/finish`：校验大小 + 服务端重新流式计算 SHA-256，通过后原子移动到 `materials/<项目>/<主题路径>/<文件名>` 或 `library/<文件名>`（同名自动加 (1)）；
+     - `GET /api/files/download?path=`：仅允许 `materials/`、`library/` 下文件（拒绝目录穿越），支持 Range 断点续传下载。
+   - 客户端上传在 Electron 主进程执行（`sync:upload-file` / `sync:download-file`），流式读写不占渲染进程内存；每 ~350ms 推送进度事件。
+2. **资料记录扩展（schema v8）**
+   - `file_refs` 新增 `storage_path`、`sha256`；`library_items` 新增 `storage_path`、`sha256`；
+   - 上传成功后写回本地记录 → 触发同步 outbox → 其他电脑拉取到服务器路径与哈希。
+3. **客户端文件同步队列（`src/db/fileSync.ts`）**
+   - 元数据同步完成后自动扫描「项目资料 + 资料库附件」中还没有 `storage_path` 的文件，后台串行上传；
+   - 支持断点续传（失败/断网后重新 init 取服务器已收偏移，继续剩余分片）、每片重试退避、SHA-256 校验、相同内容去重、同名自动重命名；
+   - 上传进度（校验中 / 上传中 / 失败）显示在「同步队列 → 资料文件同步」卡片；已完成/秒传自动消失；
+   - 本机不存在的文件（其他同事的资料路径）静默跳过，不反复重试报错。
+4. **打开 / 预览三级路径解析**
+   - 其它电脑打开或预览资料时：`本机原路径` → `共享 UNC 路径`（在同步队列页填写，如 `\\192.168.1.100\xiangmuguanli`）→ `从服务器 HTTP 下载到本地缓存（file-cache，支持断点续传）`；
+   - 资料「状态」列显示：存在 / 已同步 / 服务器已有 / 已丢失；项目「资料」预览/打开、画布文件打开、资料库附件打开、项目「依据」附件打开均接入解析。
+
+**服务器端准备（D:\xiangmuguanli）**
+```
+D:\xiangmuguanli\
+├─ materials\   ← 项目资料实体文件（自动按 项目名/主题路径 存放）
+├─ library\     ← 资料库附件
+└─ sync-data\   ← 同步服务端内部数据（changes.jsonl / files-index.json / .sync-tmp 在同一卷下由 storageRoot/.sync-tmp 临时存放）
+```
+- 服务器电脑升级 v2.5.0 → 同步队列 → 开启「本机作为同步服务端」→ 确认共享存储目录为 `D:\xiangmuguanli`（默认自动识别，可点「选择」）；
+- 把 `materials`、`library` 设为 Windows 只读共享（同事通过软件上传写入，不直接改共享盘）；
+- 其它电脑填服务器地址 + 令牌，可选填共享 UNC 路径；添加资料/资料库附件后会自动上传，其他电脑同步记录后可打开/预览。
+
+---
+
 ## ★ v2.4.0 更新（同步队列真正可用：内置同步服务端 + 局域网增量同步）
 
 1. **同步服务端内置在软件里（无需另装服务器）**

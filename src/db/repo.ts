@@ -570,6 +570,8 @@ export function updateFileRef(
     modified?: number | null;
     fingerprint?: string | null;
     sort_order?: number;
+    storage_path?: string | null;
+    sha256?: string | null;
   },
 ): void {
   const { sets, params } = buildPatch({ ...patch, updated_at: nowIso() });
@@ -1662,6 +1664,8 @@ export interface LibraryItemInput {
   file_name?: string | null;
   file_size?: number | null;
   fingerprint?: string | null;
+  storage_path?: string | null;
+  sha256?: string | null;
 }
 
 function libraryFields(input: Partial<LibraryItemInput>): Record<string, unknown> {
@@ -1681,6 +1685,8 @@ function libraryFields(input: Partial<LibraryItemInput>): Record<string, unknown
   if (input.file_name !== undefined) out.file_name = input.file_name;
   if (input.file_size !== undefined) out.file_size = input.file_size;
   if (input.fingerprint !== undefined) out.fingerprint = input.fingerprint;
+  if (input.storage_path !== undefined) out.storage_path = input.storage_path;
+  if (input.sha256 !== undefined) out.sha256 = input.sha256;
   return out;
 }
 
@@ -1749,7 +1755,7 @@ export function listProjectLibrary(projectId: string): ProjectLibraryView[] {
   return all<ProjectLibraryView>(
     `SELECT pl.id, pl.project_id, pl.item_id, pl.note, pl.sort_order, pl.created_at,
             l.code, l.title, l.category, l.sub_category, l.status, l.replaced_by, l.issuer, l.effective_date, l.region,
-            l.note AS item_note, l.file_path, l.file_name, l.file_size
+            l.note AS item_note, l.file_path, l.file_name, l.file_size, l.storage_path, l.sha256
      FROM project_library pl
      JOIN library_items l ON l.id = pl.item_id AND l.deleted_at IS NULL
      WHERE pl.project_id = ? AND pl.deleted_at IS NULL

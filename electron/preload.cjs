@@ -69,6 +69,14 @@ contextBridge.exposeInMainWorld('desktop', {
   syncServerState: () => ipcRenderer.invoke('sync:server-state'),
   syncServerUpdate: (patch) => ipcRenderer.invoke('sync:server-update', patch),
   syncPickDataDir: () => ipcRenderer.invoke('sync:pick-data-dir'),
+  syncPickStorageRoot: () => ipcRenderer.invoke('sync:pick-storage-root'),
   syncGenerateToken: () => ipcRenderer.invoke('sync:server-generate-token'),
   syncRequest: (opts) => ipcRenderer.invoke('sync:request', opts),
+  syncUploadFile: (task) => ipcRenderer.invoke('sync:upload-file', task),
+  syncDownloadFile: (task) => ipcRenderer.invoke('sync:download-file', task),
+  onSyncFileEvent: (cb) => {
+    const listener = (_e, ev) => cb(ev);
+    ipcRenderer.on('sync:file-event', listener);
+    return () => ipcRenderer.removeListener('sync:file-event', listener);
+  },
 });

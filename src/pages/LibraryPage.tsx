@@ -38,6 +38,7 @@ import {
 } from '../db/repo';
 import type { LibraryItemView } from '../types';
 import { fingerprintOf, formatDate } from '../utils';
+import { resolveLibraryItemPath } from '../db/fileSync';
 import {
   DEFAULT_LIBRARY_CATEGORY,
   LIBRARY_CATEGORY_NAMES,
@@ -169,7 +170,7 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
   };
 
   const openFile = async (item: LibraryItemView) => {
-    if (!item.file_path) {
+    if (!item.file_path && !item.storage_path) {
       message.info('这条资料还没有关联文件');
       return;
     }
@@ -177,7 +178,12 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
       message.info('浏览器预览模式不支持打开资料库文件');
       return;
     }
-    const r = await desktop.openLibraryFile(item.file_path);
+    const resolved = await resolveLibraryItemPath(item);
+    if (!resolved.ok || !resolved.path) {
+      message.warning(resolved.error || '无法打开文件');
+      return;
+    }
+    const r = await desktop.openPath(resolved.path);
     if (!r.ok) message.warning(r.error ?? '无法打开文件');
   };
 

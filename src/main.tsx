@@ -6,6 +6,7 @@ import App from './App';
 import * as repoApi from './db/repo';
 import * as fileIndexApi from './db/fileIndex';
 import * as syncApi from './db/syncEngine';
+import * as fileSyncApi from './db/fileSync';
 import * as databaseApi from './db/database';
 import { desktop as desktopApi } from './desktop';
 
@@ -14,6 +15,7 @@ import { desktop as desktopApi } from './desktop';
   repo: repoApi,
   fileIndex: fileIndexApi,
   sync: syncApi,
+  fileSync: fileSyncApi,
   database: databaseApi,
   desktop: desktopApi,
 };

@@ -1140,7 +1140,7 @@ if (!gotLock) {
       console.error('[main] setup nearby failed', e);
     }
     try {
-      sync.setupSync();
+      sync.setupSync({ getWindow: () => mainWindow, getLibraryDir: () => libraryDir() });
     } catch (e) {
       console.error('[main] setup sync failed', e);
     }

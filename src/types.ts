@@ -117,6 +117,10 @@ export interface FileRef {
   size: number;
   modified: number | null;
   fingerprint: string | null;
+  /** 同步到服务器后在共享根目录下的相对路径（materials/...） */
+  storage_path: string | null;
+  /** 文件内容 SHA-256（完整性校验 / 去重 / 本机缓存） */
+  sha256: string | null;
   /** 同一主题下的显示顺序（拖动 / 上移下移 / 一键编号） */
   sort_order: number;
   created_at: string;
@@ -297,6 +301,9 @@ export interface LibraryItem {
   file_name: string | null;
   file_size: number | null;
   fingerprint: string | null;
+  /** 同步到服务器后在共享根目录下的相对路径（library/...） */
+  storage_path: string | null;
+  sha256: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -328,6 +335,8 @@ export interface ProjectLibraryView {
   file_path: string | null;
   file_name: string | null;
   file_size: number | null;
+  storage_path?: string | null;
+  sha256?: string | null;
 }
 
 // ---------------- 地图 ----------------

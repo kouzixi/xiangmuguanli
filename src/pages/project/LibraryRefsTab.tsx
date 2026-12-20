@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { App, Button, Empty, Input, Popconfirm, Select, Space, Tag, Tooltip } from 'antd';
 import { BookOutlined, DeleteOutlined, FolderOpenOutlined } from '@ant-design/icons';
 import { useApp } from '../../app-context';
+import { resolveLibraryItemPath } from '../../db/fileSync';
 import {
   addProjectLibrary,
   listLibraryItems,
@@ -10,6 +11,7 @@ import {
   updateProjectLibraryNote,
 } from '../../db/repo';
 import { formatDate } from '../../utils';
+import type { ProjectLibraryView } from '../../types';
 
 const STATUS_LABEL: Record<string, string> = { current: '现行有效', abolished: '已废止', replaced: '被替代' };
 
@@ -39,8 +41,8 @@ export default function LibraryRefsTab({ projectId }: { projectId: string }) {
     message.success('已加入项目依据');
   };
 
-  const openLibraryFile = async (filePath: string | null) => {
-    if (!filePath) {
+  const openLibraryFile = async (item: ProjectLibraryView) => {
+    if (!item.file_path && !item.storage_path) {
       message.info('这条资料还没有关联文件');
       return;
     }
@@ -48,7 +50,19 @@ export default function LibraryRefsTab({ projectId }: { projectId: string }) {
       message.info('浏览器预览模式不支持打开资料库文件');
       return;
     }
-    const r = await desktop.openLibraryFile(filePath);
+    const resolved = await resolveLibraryItemPath({
+      id: item.item_id,
+      file_path: item.file_path,
+      file_name: item.file_name,
+      storage_path: item.storage_path ?? null,
+      sha256: item.sha256 ?? null,
+      title: item.title,
+    });
+    if (!resolved.ok || !resolved.path) {
+      message.warning(resolved.error || '无法打开文件');
+      return;
+    }
+    const r = await desktop.openPath(resolved.path);
     if (!r.ok) message.warning(r.error ?? '无法打开文件');
   };
 
@@ -133,8 +147,8 @@ export default function LibraryRefsTab({ projectId }: { projectId: string }) {
                     type="text"
                     size="small"
                     icon={<FolderOpenOutlined />}
-                    disabled={!r.file_path}
-                    onClick={() => void openLibraryFile(r.file_path)}
+                    disabled={!r.file_path && !r.storage_path}
+                    onClick={() => void openLibraryFile(r)}
                   />
                 </Tooltip>
                 <Popconfirm

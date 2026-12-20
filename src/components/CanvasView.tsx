@@ -65,6 +65,7 @@ import { desktop } from '../desktop';
 import { useApp } from '../app-context';
 import { applyRelink, baseName, pickAndAddRefs } from '../db/fileOps';
 import { indexProjectFiles } from '../db/fileIndex';
+import { resolveFileRefPath } from '../db/fileSync';
 import type { CanvasMeta, FileRef, ProjectView, Topic, WebLink } from '../types';
 import {
   TOPIC_PALETTE,
@@ -1095,6 +1096,20 @@ export default function CanvasView({
     if (!r.ok) message.warning('无法打开：' + (r.error ?? '路径不存在'));
   };
 
+  const openRefFile = async (ref: FileRef) => {
+    if (!desktop.isElectron) {
+      message.info('浏览器模式不支持打开本地文件');
+      return;
+    }
+    const resolved = await resolveFileRefPath(ref);
+    if (!resolved.ok || !resolved.path) {
+      message.warning(resolved.error || '无法获取文件');
+      return;
+    }
+    const r = await desktop.openPath(resolved.path);
+    if (!r.ok) message.warning('无法打开：' + (r.error ?? '路径不存在'));
+  };
+
   const openUrl = async (url: string | undefined) => {
     if (!url) return;
     const r = await desktop.openExternal(url);
@@ -1677,7 +1692,7 @@ export default function CanvasView({
                   <Button block icon={<CheckSquareOutlined />} onClick={() => openFileTodoPrompt(selRef)}>
                     记一件待办（T）
                   </Button>
-                  <Button block icon={<RightOutlined />} onClick={() => void openPath(selRef.path)}>
+                  <Button block icon={<RightOutlined />} onClick={() => void openRefFile(selRef)}>
                     打开文件
                   </Button>
                   <Button block onClick={() => void revealPath(selRef.path)}>
@@ -1876,7 +1891,15 @@ export default function CanvasView({
                       <b>{sel.modified ? formatDateTime(new Date(sel.modified).toISOString()) : '—'}</b>
                     </div>
                     <div className="cv-actions">
-                      <Button block onClick={() => void openPath(sel.path)}>
+                      <Button
+                        block
+                        onClick={() => {
+                          const id = (sel.refId || '').trim();
+                          const r = data.inheritedRefs.find((x) => x.id === id);
+                          if (r) void openRefFile(r);
+                          else void openPath(sel.path);
+                        }}
+                      >
                         打开文件
                       </Button>
                       <Button block onClick={() => void revealPath(sel.path)}>

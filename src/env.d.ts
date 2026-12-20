@@ -100,8 +100,9 @@ export interface DesktopBridge {
   onNearbyEvent(cb: (event: NearbyEvent) => void): () => void;
   // ---- 同步服务端 / 请求代理 ----
   syncServerState(): Promise<SyncServerState>;
-  syncServerUpdate(patch: Partial<{ enabled: boolean; port: number; token: string; dataDir: string }>): Promise<SyncServerState>;
+  syncServerUpdate(patch: Partial<{ enabled: boolean; port: number; token: string; dataDir: string; storageRoot: string }>): Promise<SyncServerState>;
   syncPickDataDir(): Promise<{ ok: boolean; canceled?: boolean; path?: string; state?: SyncServerState }>;
+  syncPickStorageRoot(): Promise<{ ok: boolean; canceled?: boolean; path?: string; state?: SyncServerState }>;
   syncGenerateToken(): Promise<SyncServerState>;
   syncRequest(opts: {
     url: string;
@@ -111,6 +112,38 @@ export interface DesktopBridge {
     body?: unknown;
     timeoutMs?: number;
   }): Promise<{ ok: boolean; status?: number; data?: unknown; error?: string }>;
+  syncUploadFile(task: {
+    taskId: string;
+    serverUrl: string;
+    token: string;
+    kind: 'materials' | 'library';
+    sourcePath?: string;
+    libraryRel?: string;
+    name: string;
+    relDir?: string;
+  }): Promise<{ ok: boolean; storageRel?: string; sha256?: string; size?: number; existed?: boolean; error?: string }>;
+  syncDownloadFile(task: {
+    taskId: string;
+    serverUrl: string;
+    token: string;
+    storageRel: string;
+    sha256?: string | null;
+    name: string;
+  }): Promise<{ ok: boolean; path?: string; cached?: boolean; error?: string }>;
+  onSyncFileEvent(cb: (ev: SyncFileEvent) => void): () => void;
+}
+
+export interface SyncFileEvent {
+  taskId: string;
+  kind: 'materials' | 'library' | 'download';
+  name: string;
+  direction: 'upload' | 'download';
+  phase: 'hashing' | 'uploading' | 'downloading' | 'exists' | 'done' | 'failed';
+  loaded?: number;
+  total?: number;
+  speed?: number;
+  error?: string;
+  storageRel?: string;
 }
 
 export interface SyncServerState {
@@ -125,6 +158,8 @@ export interface SyncServerState {
   seq: number;
   error: string | null;
   urls: string[];
+  storageRoot: string;
+  storageReady: boolean;
 }
 
 export interface NearbyEvent {

@@ -56,6 +56,7 @@ const LS = {
   lastError: 'sync_last_error',
   lastResult: 'sync_last_result',
   deviceId: 'sync_device_id',
+  shareUnc: 'sync_share_unc',
 };
 
 export interface SyncConfig {
@@ -63,6 +64,7 @@ export interface SyncConfig {
   token: string;
   autoSync: boolean;
   deviceId: string;
+  shareUnc: string;
 }
 
 export interface SyncStatus extends SyncConfig {
@@ -126,15 +128,16 @@ export function getSyncStatus(): SyncStatus {
     lastAt: read(LS.lastAt),
     lastError: read(LS.lastError),
     lastResult: read(LS.lastResult),
+    shareUnc: read(LS.shareUnc),
   };
 }
 
 export function getSyncConfig(): SyncConfig {
   const s = getSyncStatus();
-  return { serverUrl: s.serverUrl, token: s.token, autoSync: s.autoSync, deviceId: s.deviceId };
+  return { serverUrl: s.serverUrl, token: s.token, autoSync: s.autoSync, deviceId: s.deviceId, shareUnc: s.shareUnc };
 }
 
-export function setSyncConfig(patch: { serverUrl?: string; token?: string; autoSync?: boolean }): void {
+export function setSyncConfig(patch: { serverUrl?: string; token?: string; autoSync?: boolean; shareUnc?: string }): void {
   if (patch.serverUrl !== undefined) {
     const next = normalizeUrl(patch.serverUrl);
     const prev = (getLocalState(LS.serverUrl) ?? '').trim();
@@ -144,6 +147,7 @@ export function setSyncConfig(patch: { serverUrl?: string; token?: string; autoS
   }
   if (patch.token !== undefined) setLocalState(LS.token, String(patch.token || '').trim());
   if (patch.autoSync !== undefined) setLocalState(LS.auto, patch.autoSync ? '1' : '0');
+  if (patch.shareUnc !== undefined) setLocalState(LS.shareUnc, String(patch.shareUnc || '').trim());
 }
 
 export function isSyncConfigured(): boolean {

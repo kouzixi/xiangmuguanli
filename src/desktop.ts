@@ -16,6 +16,8 @@ function emptySyncServerState(): SyncServerState {
     seq: 0,
     error: '浏览器预览模式不支持同步服务端',
     urls: [],
+    storageRoot: '',
+    storageReady: false,
   };
 }
 
@@ -49,7 +51,7 @@ const webFallback: DesktopBridge = {
   isElectron: false,
   async appInfo(): Promise<AppInfo> {
     return {
-      version: '2.4.0',
+      version: '2.5.0',
       name: '厦金大桥测控中心项目管理',
       electron: '',
       chrome: navigator.userAgent,
@@ -207,11 +209,23 @@ const webFallback: DesktopBridge = {
   async syncPickDataDir() {
     return { ok: false, canceled: true };
   },
+  async syncPickStorageRoot() {
+    return { ok: false, canceled: true };
+  },
   async syncGenerateToken() {
     return emptySyncServerState();
   },
   async syncRequest() {
     return { ok: false, error: '浏览器预览模式不支持同步' };
+  },
+  async syncUploadFile() {
+    return { ok: false, error: '浏览器预览模式不支持文件同步，请使用桌面版' };
+  },
+  async syncDownloadFile() {
+    return { ok: false, error: '浏览器预览模式不支持文件同步，请使用桌面版' };
+  },
+  onSyncFileEvent() {
+    return () => {};
   },
 };
 

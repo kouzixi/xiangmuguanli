@@ -573,4 +573,14 @@ CREATE INDEX idx_nearby_transfers_created ON nearby_transfers(created_at);
 `;
 }
 
-export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6(), v7()];
+// v8：资料文件同步到服务器（记录服务器相对路径 + SHA-256 校验值）
+function v8(): string {
+  return `
+ALTER TABLE file_refs ADD COLUMN storage_path TEXT;     -- 服务器共享根目录下的相对路径，如 materials/项目/主题/文件.pdf
+ALTER TABLE file_refs ADD COLUMN sha256 TEXT;           -- 文件内容 SHA-256（完整性校验 / 去重 / 本机缓存）
+ALTER TABLE library_items ADD COLUMN storage_path TEXT;  -- 资料库附件在服务器上的相对路径（library/...）
+ALTER TABLE library_items ADD COLUMN sha256 TEXT;
+`;
+}
+
+export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6(), v7(), v8()];
