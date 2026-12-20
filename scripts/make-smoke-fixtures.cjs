@@ -159,3 +159,40 @@ write('drawing-1.pdf', Buffer.from('%PDF-1.4\n% empty\n', 'latin1'));
 write('drawing-2.dxf', Buffer.from('0\nSECTION\n2\nENTITIES\n1\n图纸标记\n0\nENDSEC\n0\nEOF\n', 'utf8'));
 
 console.log(outDir);
+
+// ---------- 大图纸（3600 个点）：测绘点文件 + 3600 个顶点的多段线 ----------
+function makeSurveyPointsDxf() {
+  const out = ['0', 'SECTION', '2', 'ENTITIES'];
+  let n = 0;
+  for (let gy = 0; gy < 60; gy++) {
+    for (let gx = 0; gx < 60; gx++) {
+      const x = (gx * 3 + (gy % 3) * 0.5).toFixed(3);
+      const y = (gy * 2.5 + Math.sin(gx / 5) * 1.5).toFixed(3);
+      out.push('0', 'POINT', '8', 'SURVEY_POINTS', '10', x, '20', y);
+      n++;
+    }
+  }
+  out.push('0', 'ENDSEC', '0', 'EOF');
+  return { content: out.join('\n'), count: n };
+}
+const survey = makeSurveyPointsDxf();
+write('survey-3600-points.dxf', survey.content);
+
+function makeLargePolylineDxf() {
+  const out = ['0', 'SECTION', '2', 'ENTITIES'];
+  out.push('0', 'LWPOLYLINE', '8', 'ALIGNMENT', '90', '3600', '70', '0');
+  for (let i = 0; i < 3600; i++) {
+    const a = (i / 3600) * Math.PI * 6;
+    const r = 100 + i * 0.15;
+    out.push('10', (Math.cos(a) * r).toFixed(3), '20', (Math.sin(a) * r).toFixed(3));
+  }
+  for (let i = 0; i < 120; i++) {
+    out.push('0', 'LINE', '8', 'GRID', '10', String(i * 10), '20', '0', '11', String(i * 10), '21', '200');
+  }
+  out.push('0', 'TEXT', '8', 'NOTES', '10', '120', '20', '220', '40', '6', '1', 'LARGE_POLYLINE_3600_POINTS');
+  out.push('0', 'ENDSEC', '0', 'EOF');
+  return out.join('\n');
+}
+write('large-polyline-3600.dxf', makeLargePolylineDxf());
+
+console.log('large fixtures:', survey.count, 'points');

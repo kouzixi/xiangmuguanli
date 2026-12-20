@@ -25,7 +25,7 @@ export default function SettingsPage() {
   const { rev, bump, info, isElectron } = useApp();
   const { message, modal } = App.useApp();
 
-  const defaultBackupDir = info?.documentsDir ? `${info.documentsDir}\\厦金大桥项目管理备份` : '';
+  const defaultBackupDir = info?.documentsDir ? `${info.documentsDir}\\厦金大桥测控中心项目管理备份` : '';
   const [backupDir, setBackupDir] = useState<string>(() => {
     try {
       return getLocalState('backupDir') ?? '';
@@ -46,7 +46,7 @@ export default function SettingsPage() {
   const [schemaVer, setSchemaVer] = useState(0);
   const dirInit = useRef(false);
 
-  // 没设置过备份文件夹时，默认用「文档\厦金大桥项目管理备份」（只初始化一次，用户清空输入时不再强行改回）
+  // 没设置过备份文件夹时，默认用「文档\厦金大桥测控中心项目管理备份」（只初始化一次，用户清空输入时不再强行改回）
   useEffect(() => {
     if (dirInit.current || !defaultBackupDir) return;
     dirInit.current = true;
@@ -270,7 +270,7 @@ export default function SettingsPage() {
                       /* ignore */
                     }
                   }}
-                  placeholder="例如 D:\项目备份\厦金大桥"
+                  placeholder="例如 D:\项目备份\厦金大桥测控中心"
                 />
                 <Button icon={<FolderOpenOutlined />} onClick={() => void pickBackupDir()}>
                   选择文件夹

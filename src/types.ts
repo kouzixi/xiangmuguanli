@@ -284,6 +284,8 @@ export interface LibraryItem {
   code: string | null;
   title: string;
   category: string;
+  /** 二级类型：文本模板 / 图纸模板 / 航拍影像 / 现场照片… */
+  sub_category: string | null;
   status: 'current' | 'abolished' | 'replaced';
   replaced_by: string | null;
   issuer: string | null;
@@ -317,6 +319,7 @@ export interface ProjectLibraryView {
   code: string | null;
   title: string;
   category: string;
+  sub_category: string | null;
   status: 'current' | 'abolished' | 'replaced';
   replaced_by: string | null;
   issuer: string | null;

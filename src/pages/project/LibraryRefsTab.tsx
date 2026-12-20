@@ -100,6 +100,7 @@ export default function LibraryRefsTab({ projectId }: { projectId: string }) {
                   <Tag color="geekblue" className="ml6">
                     {r.category}
                   </Tag>
+                  {r.sub_category ? <Tag className="ml6">{r.sub_category}</Tag> : null}
                   <Tag color={r.status === 'current' ? 'green' : r.status === 'replaced' ? 'orange' : 'default'} className="ml6">
                     {STATUS_LABEL[r.status] ?? r.status}
                   </Tag>

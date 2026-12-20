@@ -539,4 +539,15 @@ CREATE UNIQUE INDEX idx_canvas_collapsed_node ON canvas_collapsed(project_id, no
   return core + '\n-- 同步触发器（画布折叠）\n' + syncTriggers('canvas_collapsed');
 }
 
-export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5()];
+// v6：资料库对标案序类型体系（新增二级类型 sub_category，并把旧的规范标准类别归为「规范标准」）
+function v6(): string {
+  return `
+ALTER TABLE library_items ADD COLUMN sub_category TEXT;               -- 二级类型：文本模板 / 图纸模板 / 航拍影像 / 现场照片…
+UPDATE library_items SET category = '规范标准'
+  WHERE category IN ('国家标准', '行业标准', '地方标准', '团体标准', '企业标准');
+UPDATE library_items SET category = '其他资料' WHERE category = '其他';
+CREATE INDEX idx_library_items_sub_category ON library_items(sub_category);
+`;
+}
+
+export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6()];

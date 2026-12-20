@@ -161,10 +161,11 @@ a {
 }
 
 .app-brand-name {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--text);
-  line-height: 1.2;
+  line-height: 1.3;
+  word-break: break-all;
 }
 
 .app-brand-sub {
@@ -3179,8 +3180,11 @@ a {
   flex: 1;
   min-height: 0;
   position: relative;
+  overflow: hidden;
 }
-.dxf-svg {
+.dxf-canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;
@@ -3191,6 +3195,18 @@ a {
     linear-gradient(90deg, #0f1a2e 1px, transparent 1px) 0 0 / 40px 40px,
     #0b1220;
 }
-.dxf-svg:active {
+.dxf-canvas:active {
   cursor: grabbing;
+}
+.dxf-loading {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #cbd5e1;
+  font-size: 13px;
+  padding: 24px;
+  text-align: center;
 }

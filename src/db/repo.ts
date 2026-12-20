@@ -1322,13 +1322,13 @@ export function searchAll(rawQuery: string): SearchGroup[] {
   }
 
   // 资料库
-  const libs = all<{ id: string; code: string | null; title: string; category: string; status: string; issuer: string | null }>(
-    `SELECT id, code, title, category, status, issuer FROM library_items
+  const libs = all<{ id: string; code: string | null; title: string; category: string; sub_category: string | null; status: string; issuer: string | null }>(
+    `SELECT id, code, title, category, sub_category, status, issuer FROM library_items
      WHERE deleted_at IS NULL
        AND (title LIKE ? OR IFNULL(code, '') LIKE ? OR IFNULL(issuer, '') LIKE ? OR IFNULL(note, '') LIKE ?
-            OR IFNULL(region, '') LIKE ? OR IFNULL(tags, '') LIKE ?)
+            OR IFNULL(region, '') LIKE ? OR IFNULL(tags, '') LIKE ? OR IFNULL(sub_category, '') LIKE ?)
      ORDER BY (status = 'current') DESC, code ASC LIMIT 8`,
-    [like, like, like, like, like, like],
+    [like, like, like, like, like, like, like],
   );
   if (libs.length) {
     const STATUS_LABEL: Record<string, string> = { current: '现行', abolished: '已废止', replaced: '被替代' };
@@ -1338,7 +1338,7 @@ export function searchAll(rawQuery: string): SearchGroup[] {
         key: `library:${l.id}`,
         kind: 'library' as const,
         title: `${l.code ? l.code + ' ' : ''}${l.title}`,
-        subtitle: [l.category, STATUS_LABEL[l.status] ?? l.status, l.issuer].filter(Boolean).join(' · '),
+        subtitle: [l.category, l.sub_category, STATUS_LABEL[l.status] ?? l.status, l.issuer].filter(Boolean).join(' · '),
         libraryId: l.id,
       })),
     });
@@ -1593,6 +1593,7 @@ export function removeProjectContact(id: string): void {
 export interface LibraryFilter {
   search?: string;
   category?: string;
+  subCategory?: string;
   status?: string;
 }
 
@@ -1603,6 +1604,10 @@ export function listLibraryItems(filter: LibraryFilter = {}): LibraryItemView[] 
     where.push('l.category = ?');
     params.push(filter.category);
   }
+  if (filter.subCategory && filter.subCategory !== 'all') {
+    where.push('l.sub_category = ?');
+    params.push(filter.subCategory);
+  }
   if (filter.status && filter.status !== 'all') {
     where.push('l.status = ?');
     params.push(filter.status);
@@ -1611,9 +1616,9 @@ export function listLibraryItems(filter: LibraryFilter = {}): LibraryItemView[] 
     const q = `%${filter.search.trim()}%`;
     where.push(
       `(l.title LIKE ? OR IFNULL(l.code, '') LIKE ? OR IFNULL(l.issuer, '') LIKE ? OR IFNULL(l.note, '') LIKE ?
-        OR IFNULL(l.region, '') LIKE ? OR IFNULL(l.tags, '') LIKE ?)`,
+        OR IFNULL(l.region, '') LIKE ? OR IFNULL(l.tags, '') LIKE ? OR IFNULL(l.sub_category, '') LIKE ?)`,
     );
-    params.push(q, q, q, q, q, q);
+    params.push(q, q, q, q, q, q, q);
   }
   const rows = all<LibraryItemView>(
     `SELECT l.*, r.title AS replaced_by_title, r.code AS replaced_by_code,
@@ -1643,6 +1648,7 @@ export interface LibraryItemInput {
   code?: string | null;
   title: string;
   category?: string;
+  sub_category?: string | null;
   status?: 'current' | 'abolished' | 'replaced';
   replaced_by?: string | null;
   issuer?: string | null;
@@ -1661,6 +1667,7 @@ function libraryFields(input: Partial<LibraryItemInput>): Record<string, unknown
   if (input.code !== undefined) out.code = input.code;
   if (input.title !== undefined) out.title = input.title;
   if (input.category !== undefined) out.category = input.category;
+  if (input.sub_category !== undefined) out.sub_category = input.sub_category;
   if (input.status !== undefined) out.status = input.status;
   if (input.replaced_by !== undefined) out.replaced_by = input.replaced_by;
   if (input.issuer !== undefined) out.issuer = input.issuer;
@@ -1679,14 +1686,15 @@ export function createLibraryItem(input: LibraryItemInput): string {
   const id = uid();
   const t = nowIso();
   run(
-    `INSERT INTO library_items (id, code, title, category, status, replaced_by, issuer, effective_date, region, tags, note,
+    `INSERT INTO library_items (id, code, title, category, sub_category, status, replaced_by, issuer, effective_date, region, tags, note,
        file_path, file_name, file_size, fingerprint, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       id,
       input.code ?? null,
       input.title,
-      input.category ?? '其他',
+      input.category ?? '其他资料',
+      input.sub_category ?? null,
       input.status ?? 'current',
       input.replaced_by ?? null,
       input.issuer ?? null,
@@ -1723,10 +1731,22 @@ export function listLibraryCategories(): string[] {
   ).map((r) => r.category);
 }
 
+export function listLibrarySubCategories(category?: string): string[] {
+  const rows = category
+    ? all<{ sub_category: string | null }>(
+        "SELECT DISTINCT sub_category FROM library_items WHERE deleted_at IS NULL AND sub_category IS NOT NULL AND sub_category <> '' AND category = ? ORDER BY sub_category ASC",
+        [category],
+      )
+    : all<{ sub_category: string | null }>(
+        "SELECT DISTINCT sub_category FROM library_items WHERE deleted_at IS NULL AND sub_category IS NOT NULL AND sub_category <> '' ORDER BY sub_category ASC",
+      );
+  return rows.map((r) => r.sub_category ?? '').filter(Boolean);
+}
+
 export function listProjectLibrary(projectId: string): ProjectLibraryView[] {
   return all<ProjectLibraryView>(
     `SELECT pl.id, pl.project_id, pl.item_id, pl.note, pl.sort_order, pl.created_at,
-            l.code, l.title, l.category, l.status, l.replaced_by, l.issuer, l.effective_date, l.region,
+            l.code, l.title, l.category, l.sub_category, l.status, l.replaced_by, l.issuer, l.effective_date, l.region,
             l.note AS item_note, l.file_path, l.file_name, l.file_size
      FROM project_library pl
      JOIN library_items l ON l.id = pl.item_id AND l.deleted_at IS NULL

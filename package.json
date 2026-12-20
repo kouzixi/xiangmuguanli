@@ -1,11 +1,11 @@
 {
   "name": "xiangmuguanli",
-  "productName": "厦金大桥项目管理",
-  "version": "2.1.0",
+  "productName": "厦金大桥测控中心项目管理",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
-  "description": "厦金大桥（厦门段）工程项目管理工具：项目 / 画布 / 资料管理 / 全局搜索 / 地图 / 资料库 / 通讯录 / 知识库 / 审查 / 交付 / 待办",
-  "author": "厦金大桥（厦门段）项目管理",
+  "description": "厦金大桥测控中心项目管理工具：项目 / 画布 / 资料管理 / 全局搜索 / 地图 / 资料库 / 通讯录 / 知识库 / 审查 / 交付 / 待办",
+  "author": "厦金大桥测控中心",
   "main": "electron/main.cjs",
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -40,8 +40,8 @@
   },
   "build": {
     "appId": "com.xjjt.projectmanager",
-    "productName": "厦金大桥项目管理",
-    "copyright": "Copyright © 2026 厦金大桥（厦门段）项目管理",
+    "productName": "厦金大桥测控中心项目管理",
+    "copyright": "Copyright © 2026 厦金大桥测控中心",
     "asar": true,
     "directories": {
       "output": "../anzhuangwenj",
@@ -72,8 +72,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "厦金大桥项目管理",
-      "uninstallDisplayName": "厦金大桥项目管理",
+      "shortcutName": "厦金大桥测控中心项目管理",
+      "uninstallDisplayName": "厦金大桥测控中心项目管理",
       "artifactName": "XJJT-Setup-${version}.exe"
     },
     "publish": [

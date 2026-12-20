@@ -332,11 +332,15 @@ export default function App() {
         <Sider width={212} theme="light" className="app-sider">
           <div className="app-brand" onClick={() => navigate('/')}>
             <div className="app-brand-mark">
-              <img src={appIcon} alt="厦金大桥" />
+              <img src={appIcon} alt="厦金大桥测控中心" />
             </div>
             <div>
-              <div className="app-brand-name">厦金大桥项目管理</div>
-              <div className="app-brand-sub">厦门段 · XIAMEN-KINMEN</div>
+              <div className="app-brand-name">
+                厦金大桥测控中心
+                <br />
+                项目管理
+              </div>
+              <div className="app-brand-sub">测控中心 · XJJT</div>
             </div>
           </div>
           <div className="app-search-wrap">

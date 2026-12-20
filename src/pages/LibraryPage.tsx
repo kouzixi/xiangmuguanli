@@ -33,12 +33,18 @@ import {
   deleteLibraryItem,
   listLibraryCategories,
   listLibraryItems,
+  listLibrarySubCategories,
   updateLibraryItem,
 } from '../db/repo';
 import type { LibraryItemView } from '../types';
 import { fingerprintOf, formatDate } from '../utils';
-
-const DEFAULT_CATEGORIES = ['国家标准', '行业标准', '地方标准', '团体标准', '企业标准', '其他'];
+import {
+  DEFAULT_LIBRARY_CATEGORY,
+  LIBRARY_CATEGORY_NAMES,
+  LIBRARY_CATEGORY_TREE,
+  categoryHintOf,
+  subCategoriesOf,
+} from '../utils/library';
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
   current: { label: '现行有效', color: 'green' },
@@ -59,17 +65,25 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
 
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('all');
+  const [subCategory, setSubCategory] = useState('all');
   const [status, setStatus] = useState('all');
 
   const items = useMemo(
-    () => listLibraryItems({ search: q, category, status }),
-    [rev, q, category, status],
+    () => listLibraryItems({ search: q, category, subCategory, status }),
+    [rev, q, category, subCategory, status],
   );
   const allItems = useMemo(() => listLibraryItems(), [rev]);
   const categories = useMemo(
-    () => Array.from(new Set([...DEFAULT_CATEGORIES, ...listLibraryCategories()])),
+    () => Array.from(new Set([...LIBRARY_CATEGORY_NAMES, ...listLibraryCategories()])),
     [rev],
   );
+  const subCategories = useMemo(() => {
+    const preset = category === 'all'
+      ? LIBRARY_CATEGORY_TREE.flatMap((c) => c.subs)
+      : subCategoriesOf(category);
+    const used = listLibrarySubCategories(category === 'all' ? undefined : category);
+    return Array.from(new Set([...preset, ...used]));
+  }, [rev, category]);
 
   // ---------------- 新增 / 编辑弹窗 ----------------
   const [modalOpen, setModalOpen] = useState(false);
@@ -77,6 +91,13 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
   const [file, setFile] = useState<FileDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
+  const formCategory = Form.useWatch('category', form);
+  const formSubOptions = useMemo(() => {
+    const preset = subCategoriesOf(formCategory ?? '');
+    const used = formCategory ? listLibrarySubCategories(String(formCategory)) : [];
+    const cur = editing?.sub_category ? [editing.sub_category] : [];
+    return Array.from(new Set([...preset, ...used, ...cur]));
+  }, [formCategory, editing, rev]);
 
   const openCreate = () => {
     setEditing(null);
@@ -85,7 +106,8 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
     form.setFieldsValue({
       title: '',
       code: '',
-      category: '国家标准',
+      category: DEFAULT_LIBRARY_CATEGORY,
+      sub_category: undefined,
       status: 'current',
       issuer: '',
       region: '',
@@ -111,6 +133,7 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
       code: item.code ?? '',
       title: item.title,
       category: item.category,
+      sub_category: item.sub_category ?? undefined,
       status: item.status,
       replaced_by: item.replaced_by ?? undefined,
       issuer: item.issuer ?? '',
@@ -170,7 +193,8 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
       const input = {
         code: v.code?.trim() || null,
         title: String(v.title).trim(),
-        category: v.category?.trim() || '其他',
+        category: v.category?.trim() || '其他资料',
+        sub_category: v.sub_category?.trim() || null,
         status: (v.status ?? 'current') as 'current' | 'abolished' | 'replaced',
         replaced_by: v.status === 'replaced' ? v.replaced_by ?? null : null,
         issuer: v.issuer?.trim() || null,
@@ -235,8 +259,13 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
     },
     {
       title: '类别',
-      width: 108,
-      render: (_, it) => <Tag color="geekblue">{it.category}</Tag>,
+      width: 150,
+      render: (_, it) => (
+        <div className="lib-tags">
+          <Tag color="geekblue">{it.category}</Tag>
+          {it.sub_category ? <Tag>{it.sub_category}</Tag> : null}
+        </div>
+      ),
     },
     {
       title: '状态',
@@ -326,8 +355,7 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
             <BookOutlined /> 资料库
           </h2>
           <div className="page-sub">
-            规范、标准、数据文档 · 共 {allItems.length} 条 · 文件复制到资料库文件夹
-            {info?.dataDir ? `（${info.dataDir}\\library）` : ''}
+            规范标准 / 报告模板 / 收集的数据 / 影像资料 / 地点与案例 / 其他资料 · 共 {allItems.length} 条 · 文件复制到资料库文件夹（可在「设置」里查看 / 更换位置）
           </div>
         </div>
         <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
@@ -339,7 +367,7 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
         <Input
           allowClear
           prefix={<SearchOutlined />}
-          placeholder="搜索编号 / 名称 / 发布单位 / 地区 / 标签 / 备注"
+          placeholder="搜索编号 / 名称 / 类别 / 二级类型 / 发布单位 / 地区 / 标签 / 备注"
           style={{ width: 340 }}
           value={q}
           onChange={(e) => setQ(e.target.value)}
@@ -347,10 +375,22 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
         <Select
           style={{ width: 150 }}
           value={category}
-          onChange={(v) => setCategory(v)}
+          onChange={(v) => {
+            setCategory(v);
+            setSubCategory('all');
+          }}
           options={[
             { value: 'all', label: '全部类别' },
             ...categories.map((c) => ({ value: c, label: c })),
+          ]}
+        />
+        <Select
+          style={{ width: 150 }}
+          value={subCategory}
+          onChange={(v) => setSubCategory(v)}
+          options={[
+            { value: 'all', label: '全部二级类型' },
+            ...subCategories.map((c) => ({ value: c, label: c })),
           ]}
         />
         <Select
@@ -366,7 +406,7 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
 
       {allItems.length === 0 ? (
         <div className="empty-wrap">
-          <Empty description="资料库还是空的，添加第一条规范 / 标准 / 数据文档">
+          <Empty description="资料库还是空的，添加第一条资料">
             <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
               添加资料
             </Button>
@@ -380,7 +420,7 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
           dataSource={items}
           pagination={{ pageSize: 12, hideOnSinglePage: true, showTotal: (n) => `共 ${n} 条` }}
           locale={{ emptyText: '没有匹配的资料' }}
-          scroll={{ x: 1080 }}
+          scroll={{ x: 1160 }}
         />
       )}
 
@@ -399,14 +439,30 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
         <Form form={form} layout="vertical">
           <div className="form-row-2">
             <Form.Item name="code" label="编号">
-              <Input placeholder="例如：GB 50137-2011" />
+              <Input placeholder="例如：GB 50137-2011（可选）" />
             </Form.Item>
-            <Form.Item name="category" label="类别">
+            <Form.Item name="category" label="类别" rules={[{ required: true, message: '请选择类别' }]}>
               <AutoComplete
                 options={categories.map((c) => ({ value: c }))}
-                placeholder="国家标准 / 行业标准 / 地方标准…"
+                placeholder="规范标准 / 报告模板 / 收集的数据…"
+                filterOption={(input, option) => String(option?.value ?? '').includes(input)}
+                onChange={() => form.setFieldValue('sub_category', undefined)}
+              />
+            </Form.Item>
+          </div>
+          <div className="form-row-2">
+            <Form.Item name="sub_category" label="二级类型">
+              <AutoComplete
+                allowClear
+                options={formSubOptions.map((c) => ({ value: c }))}
+                placeholder={subCategoriesOf(formCategory ?? '').length ? '选择或输入二级类型' : '无二级类型（可留空）'}
                 filterOption={(input, option) => String(option?.value ?? '').includes(input)}
               />
+            </Form.Item>
+            <Form.Item label="类别说明">
+              <div className="cv-muted" style={{ paddingTop: 6, fontSize: 12 }}>
+                {categoryHintOf(formCategory) || '可填写自定义类别；二级类型可留空'}
+              </div>
             </Form.Item>
           </div>
           <Form.Item name="title" label="名称" rules={[{ required: true, message: '请填写资料名称' }]}>

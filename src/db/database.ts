@@ -136,7 +136,7 @@ export async function replaceWithBackupBytes(
     const hasProjects = next.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='projects'");
     if (!hasProjects.length) {
       try { next.close(); } catch { /* ignore */ }
-      return { ok: false, error: '这不是厦金大桥项目管理的数据库备份（缺少 projects 表）' };
+      return { ok: false, error: '这不是厦金大桥测控中心项目管理的数据库备份（缺少 projects 表）' };
     }
   } catch (e) {
     try { next.close(); } catch { /* ignore */ }

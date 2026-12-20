@@ -990,7 +990,7 @@ function createWindow() {
     height: 900,
     minWidth: 1120,
     minHeight: 720,
-    title: '厦金大桥项目管理',
+    title: '厦金大桥测控中心项目管理',
     icon: (() => {
       const p = path.join(__dirname, '..', 'build', 'icon.ico');
       return fs.existsSync(p) ? p : undefined;
@@ -1098,12 +1098,22 @@ const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
-  // 兼容旧版数据目录：从「项目管家」迁移到新品牌目录（仅首次）
+  // 兼容旧版数据目录：从旧品牌目录（厦金大桥项目管理 / 项目管家）迁移到新品牌目录（仅首次）
+  // 注意：Electron 启动时可能已经创建了新的 userData 空目录（如单实例锁），
+  // 所以用「新目录里是否有数据库文件」判断，而不是目录是否存在。
   try {
-    const legacy = path.join(app.getPath('appData'), '项目管家');
     const current = app.getPath('userData');
-    if (legacy !== current && fs.existsSync(legacy) && !fs.existsSync(current)) {
-      fs.cpSync(legacy, current, { recursive: true });
+    const currentDb = path.join(current, 'data', 'projectkeeper.sqlite');
+    const legacyNames = ['厦金大桥项目管理', '项目管家'];
+    if (!process.env.SMOKE_USERDATA && !fs.existsSync(currentDb)) {
+      for (const name of legacyNames) {
+        const legacy = path.join(app.getPath('appData'), name);
+        const legacyDb = path.join(legacy, 'data', 'projectkeeper.sqlite');
+        if (legacy !== current && fs.existsSync(legacyDb)) {
+          fs.cpSync(legacy, current, { recursive: true, force: true });
+          break;
+        }
+      }
     }
   } catch (e) {
     console.error('[main] userData migrate failed', e);
