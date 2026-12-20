@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import type { NearbyState } from './types';
 
 export interface PickedFile {
   path: string;
@@ -76,6 +77,37 @@ export interface DesktopBridge {
   backupRead(path: string): Promise<{ ok: boolean; bytes?: Uint8Array; error?: string }>;
   libraryDir(): Promise<string>;
   chooseLibraryDir(): Promise<{ ok: boolean; canceled?: boolean; dir?: string; copied?: number; error?: string }>;
+  /** Electron 下从拖拽的 File 对象取真实路径 */
+  getPathForFile(file: File): string;
+  // ---- 附近同事 ----
+  nearbyState(): Promise<NearbyState>;
+  nearbyUpdateSettings(patch: Record<string, unknown>): Promise<NearbyState>;
+  nearbyPickReceiveDir(): Promise<{ ok: boolean; canceled?: boolean; path?: string }>;
+  nearbyOpenReceiveDir(): Promise<{ ok: boolean; error?: string | null }>;
+  nearbySend(
+    target: { deviceId: string } | { ip: string; port: number } | string,
+    paths: string[],
+  ): Promise<{ ok: boolean; transferId?: string; canceled?: boolean; error?: string }>;
+  nearbyCancel(id: string): Promise<{ ok: boolean; error?: string }>;
+  nearbyShare(paths: string[]): Promise<{ ok: boolean; error?: string }>;
+  nearbyShareAdd(paths: string[]): Promise<{ ok: boolean; error?: string }>;
+  nearbyShareRemove(index: number): Promise<{ ok: boolean; error?: string }>;
+  nearbyStopShare(): Promise<{ ok: boolean }>;
+  nearbyManualAdd(ip: string, port: number | string): Promise<{ ok: boolean; deviceId?: string; name?: string; error?: string }>;
+  nearbyRefresh(): Promise<NearbyState>;
+  nearbyCopyText(text: string): Promise<{ ok: boolean; error?: string }>;
+  onNearbyState(cb: (state: NearbyState) => void): () => void;
+  onNearbyEvent(cb: (event: NearbyEvent) => void): () => void;
+}
+
+export interface NearbyEvent {
+  type: string;
+  item?: Record<string, unknown>;
+  id?: string;
+  status?: string;
+  error?: string;
+  save_path?: string;
+  finished_at?: string;
 }
 
 declare global {

@@ -6,6 +6,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
+const nearby = require('./nearby.cjs');
 
 let mainWindow = null;
 let updateState = { state: 'idle', message: '' };
@@ -1132,6 +1133,11 @@ if (!gotLock) {
     Menu.setApplicationMenu(null);
     registerIpc();
     setupUpdater();
+    try {
+      nearby.setupNearby({ getWindow: () => mainWindow });
+    } catch (e) {
+      console.error('[main] setup nearby failed', e);
+    }
     createWindow();
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

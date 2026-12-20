@@ -550,4 +550,27 @@ CREATE INDEX idx_library_items_sub_category ON library_items(sub_category);
 `;
 }
 
-export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6()];
+// v7：附近同事（局域网传输）收发历史记录（只存在本机，不参与云同步）
+function v7(): string {
+  return `
+CREATE TABLE nearby_transfers (
+  id            TEXT PRIMARY KEY,
+  direction     TEXT NOT NULL CHECK (direction IN ('send', 'receive')),
+  peer_name     TEXT NOT NULL DEFAULT '',
+  peer_id       TEXT,
+  name          TEXT NOT NULL DEFAULT '',
+  file_count    INTEGER NOT NULL DEFAULT 0,
+  total_bytes   INTEGER NOT NULL DEFAULT 0,
+  status        TEXT NOT NULL DEFAULT 'transferring',
+  error         TEXT,
+  save_path     TEXT,
+  paths_json    TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL,
+  finished_at   TEXT
+);
+CREATE INDEX idx_nearby_transfers_created ON nearby_transfers(created_at);
+`;
+}
+
+export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6(), v7()];

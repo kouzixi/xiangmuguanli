@@ -14,6 +14,7 @@ import type {
   KnowledgeDoc,
   LibraryItem,
   LibraryItemView,
+  NearbyTransferHistory,
   Organization,
   OrganizationView,
   OutboxRow,
@@ -2202,6 +2203,76 @@ export function updateWebLink(
 
 export function deleteWebLink(id: string): void {
   run('UPDATE web_links SET deleted_at = ?, updated_at = ? WHERE id = ?', [nowIso(), nowIso(), id]);
+}
+
+// ============================================================
+// 附近同事：收发历史（只存本机）
+// ============================================================
+
+export function startNearbyTransfer(input: {
+  id: string;
+  direction: 'send' | 'receive';
+  peer_name: string;
+  peer_id?: string | null;
+  name: string;
+  file_count?: number;
+  total_bytes?: number;
+  save_path?: string | null;
+  paths_json?: string | null;
+  created_at?: string;
+}): void {
+  const t = input.created_at || nowIso();
+  run(
+    `INSERT OR REPLACE INTO nearby_transfers (id, direction, peer_name, peer_id, name, file_count, total_bytes, status, error, save_path, paths_json, created_at, updated_at, finished_at)
+     VALUES (?,?,?,?,?,?,?, 'transferring', NULL, ?, ?, ?, ?, NULL)`,
+    [
+      input.id,
+      input.direction,
+      input.peer_name ?? '',
+      input.peer_id ?? null,
+      input.name ?? '',
+      input.file_count ?? 0,
+      input.total_bytes ?? 0,
+      input.save_path ?? null,
+      input.paths_json ?? null,
+      t,
+      t,
+    ],
+  );
+}
+
+export function finishNearbyTransfer(
+  id: string,
+  patch: { status: string; error?: string | null; save_path?: string | null; finished_at?: string },
+): void {
+  const t = nowIso();
+  const sets: string[] = ['status = ?', 'updated_at = ?', 'finished_at = ?'];
+  const params: Param[] = [patch.status, t, patch.finished_at ?? t];
+  if (patch.error !== undefined) {
+    sets.push('error = ?');
+    params.push(patch.error ?? null);
+  }
+  if (patch.save_path) {
+    sets.push('save_path = ?');
+    params.push(patch.save_path);
+  }
+  run(`UPDATE nearby_transfers SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
+}
+
+export function listNearbyTransfers(limit = 60): NearbyTransferHistory[] {
+  return all<NearbyTransferHistory>('SELECT * FROM nearby_transfers ORDER BY created_at DESC LIMIT ?', [limit]);
+}
+
+export function getNearbyTransfer(id: string): NearbyTransferHistory | undefined {
+  return get<NearbyTransferHistory>('SELECT * FROM nearby_transfers WHERE id = ?', [id]);
+}
+
+export function deleteNearbyTransfer(id: string): void {
+  run('DELETE FROM nearby_transfers WHERE id = ?', [id]);
+}
+
+export function clearNearbyTransfers(): void {
+  run('DELETE FROM nearby_transfers');
 }
 
 export type { MetaTable };

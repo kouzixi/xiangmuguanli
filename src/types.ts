@@ -454,3 +454,100 @@ export interface WebLink {
   updated_at: string;
   deleted_at: string | null;
 }
+
+// ---------------- 附近同事（局域网传输与共享） ----------------
+
+export interface NearbyPeer {
+  deviceId: string;
+  name: string;
+  ip: string;
+  port: number;
+  manual: boolean;
+  online: boolean;
+  lastSeen: number;
+}
+
+export interface NearbyTransfer {
+  id: string;
+  direction: 'send' | 'receive';
+  peerName: string;
+  peerId: string;
+  name: string;
+  fileCount: number;
+  doneFiles: number;
+  totalBytes: number;
+  doneBytes: number;
+  speed: number;
+  status: 'transferring' | 'done' | 'failed' | 'canceled';
+  error: string | null;
+  savePath: string | null;
+  startedAt: number;
+}
+
+export interface NearbyShareFile {
+  index: number;
+  name: string;
+  size: number;
+}
+
+export interface NearbyShare {
+  token: string;
+  url: string;
+  createdAt: string;
+  files: NearbyShareFile[];
+  totalBytes: number;
+  downloads: number;
+  lastDownload: string | null;
+  ips: string[];
+}
+
+export interface NearbyNic {
+  name: string;
+  address: string;
+  netmask: string;
+  mac: string;
+}
+
+export interface NearbyState {
+  device: {
+    deviceId: string;
+    name: string;
+    ip: string;
+    ips: string[];
+    nics: NearbyNic[];
+    port: number;
+    udpPort: number;
+    visible: boolean;
+    enabled: boolean;
+  };
+  settings: {
+    name: string;
+    visible: boolean;
+    enabled: boolean;
+    receiveDir: string;
+    concurrency: number;
+    udpPort: number;
+    downloadUrl: string;
+    manualPeers: Array<{ ip: string; port: number }>;
+  };
+  peers: NearbyPeer[];
+  activeTransfers: NearbyTransfer[];
+  share: NearbyShare | null;
+}
+
+export interface NearbyTransferHistory {
+  id: string;
+  direction: 'send' | 'receive';
+  peer_name: string;
+  peer_id: string | null;
+  name: string;
+  file_count: number;
+  total_bytes: number;
+  status: string;
+  error: string | null;
+  save_path: string | null;
+  paths_json: string | null;
+  created_at: string;
+  updated_at: string;
+  finished_at: string | null;
+}

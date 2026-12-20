@@ -1,7 +1,7 @@
 {
   "name": "xiangmuguanli",
   "productName": "厦金大桥测控中心项目管理",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "type": "module",
   "description": "厦金大桥测控中心项目管理工具：项目 / 画布 / 资料管理 / 全局搜索 / 地图 / 资料库 / 通讯录 / 知识库 / 审查 / 交付 / 待办",
@@ -19,10 +19,12 @@
   },
   "dependencies": {
     "@ant-design/icons": "^5.6.1",
+    "@types/qrcode": "^1.5.6",
     "@xyflow/react": "^12.4.4",
     "antd": "^5.24.2",
     "electron-updater": "^6.8.11",
     "leaflet": "^1.9.4",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "sql.js": "^1.13.0"

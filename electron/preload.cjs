@@ -1,5 +1,5 @@
 // 预加载脚本：只暴露受控的桌面能力给渲染进程。
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
   isElectron: true,
@@ -34,4 +34,35 @@ contextBridge.exposeInMainWorld('desktop', {
   backupRead: (p) => ipcRenderer.invoke('backup:read', p),
   libraryDir: () => ipcRenderer.invoke('library:getDir'),
   chooseLibraryDir: () => ipcRenderer.invoke('library:chooseDir'),
+  // ---- 附近同事 ----
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return '';
+    }
+  },
+  nearbyState: () => ipcRenderer.invoke('nearby:state'),
+  nearbyUpdateSettings: (patch) => ipcRenderer.invoke('nearby:update-settings', patch),
+  nearbyPickReceiveDir: () => ipcRenderer.invoke('nearby:pick-receive-dir'),
+  nearbyOpenReceiveDir: () => ipcRenderer.invoke('nearby:open-receive-dir'),
+  nearbySend: (target, paths) => ipcRenderer.invoke('nearby:send', target, paths),
+  nearbyCancel: (id) => ipcRenderer.invoke('nearby:cancel', id),
+  nearbyShare: (paths) => ipcRenderer.invoke('nearby:share', paths),
+  nearbyShareAdd: (paths) => ipcRenderer.invoke('nearby:share-add', paths),
+  nearbyShareRemove: (index) => ipcRenderer.invoke('nearby:share-remove', index),
+  nearbyStopShare: () => ipcRenderer.invoke('nearby:stop-share'),
+  nearbyManualAdd: (ip, port) => ipcRenderer.invoke('nearby:manual-add', ip, port),
+  nearbyRefresh: () => ipcRenderer.invoke('nearby:refresh'),
+  nearbyCopyText: (text) => ipcRenderer.invoke('nearby:copy-text', text),
+  onNearbyState: (cb) => {
+    const listener = (_e, state) => cb(state);
+    ipcRenderer.on('nearby:state', listener);
+    return () => ipcRenderer.removeListener('nearby:state', listener);
+  },
+  onNearbyEvent: (cb) => {
+    const listener = (_e, event) => cb(event);
+    ipcRenderer.on('nearby:event', listener);
+    return () => ipcRenderer.removeListener('nearby:event', listener);
+  },
 });

@@ -1,6 +1,15 @@
 // 桌面能力适配层：Electron 里用 preload 暴露的 window.desktop；
 // 纯浏览器（vite dev:web）下退化为 localStorage 持久化，方便快速预览界面。
 import type { AppInfo, DesktopBridge, PickedFile } from './env';
+import type { NearbyState } from './types';
+
+const EMPTY_NEARBY_STATE: NearbyState = {
+  device: { deviceId: '', name: '', ip: '127.0.0.1', ips: [], nics: [], port: 0, udpPort: 0, visible: false, enabled: false },
+  settings: { name: '', visible: false, enabled: false, receiveDir: '', concurrency: 1, udpPort: 0, downloadUrl: '', manualPeers: [] },
+  peers: [],
+  activeTransfers: [],
+  share: null,
+};
 
 const DB_KEY = 'projectkeeper_web_db_b64';
 
@@ -24,7 +33,7 @@ const webFallback: DesktopBridge = {
   isElectron: false,
   async appInfo(): Promise<AppInfo> {
     return {
-      version: '2.2.0',
+      version: '2.3.0',
       name: '厦金大桥测控中心项目管理',
       electron: '',
       chrome: navigator.userAgent,
@@ -119,6 +128,59 @@ const webFallback: DesktopBridge = {
   },
   async chooseLibraryDir() {
     return { ok: false, canceled: true };
+  },
+  getPathForFile() {
+    return '';
+  },
+  async nearbyState() {
+    return EMPTY_NEARBY_STATE;
+  },
+  async nearbyUpdateSettings() {
+    return EMPTY_NEARBY_STATE;
+  },
+  async nearbyPickReceiveDir() {
+    return { ok: false, canceled: true };
+  },
+  async nearbyOpenReceiveDir() {
+    return { ok: false, error: '浏览器预览模式不支持' };
+  },
+  async nearbySend() {
+    return { ok: false, error: '浏览器预览模式不支持局域网传输，请使用桌面版' };
+  },
+  async nearbyCancel() {
+    return { ok: false, error: '浏览器预览模式不支持' };
+  },
+  async nearbyShare() {
+    return { ok: false, error: '浏览器预览模式不支持共享下载，请使用桌面版' };
+  },
+  async nearbyShareAdd() {
+    return { ok: false, error: '浏览器预览模式不支持共享下载，请使用桌面版' };
+  },
+  async nearbyShareRemove() {
+    return { ok: false, error: '浏览器预览模式不支持共享下载，请使用桌面版' };
+  },
+  async nearbyStopShare() {
+    return { ok: false };
+  },
+  async nearbyManualAdd() {
+    return { ok: false, error: '浏览器预览模式不支持' };
+  },
+  async nearbyRefresh() {
+    return EMPTY_NEARBY_STATE;
+  },
+  async nearbyCopyText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  },
+  onNearbyState() {
+    return () => {};
+  },
+  onNearbyEvent() {
+    return () => {};
   },
 };
 

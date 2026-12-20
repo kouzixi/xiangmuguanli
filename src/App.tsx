@@ -17,6 +17,7 @@ import {
   SettingOutlined,
   SunOutlined,
   TeamOutlined,
+  WifiOutlined,
 } from '@ant-design/icons';
 import { AppCtx, type AppContextValue, type ThemeMode } from './app-context';
 import { desktop, isElectron } from './desktop';
@@ -24,7 +25,7 @@ import { openDatabase, persistNow } from './db/database';
 import { indexAllFiles } from './db/fileIndex';
 import { autoBackupIfNeeded } from './db/autoBackup';
 import { seedDemoExtrasIfNeeded, seedDemoExtrasV4IfNeeded, seedDemoExtrasV5IfNeeded, seedDemoIfNeeded } from './db/seed';
-import { getProject, listLocalState, setLocalState } from './db/repo';
+import { getProject, listLocalState, setLocalState, startNearbyTransfer, finishNearbyTransfer } from './db/repo';
 import type { AppInfo } from './env';
 import DashboardPage from './pages/DashboardPage';
 import ProjectsPage from './pages/ProjectsPage';
@@ -38,6 +39,7 @@ import ContactsPage from './pages/ContactsPage';
 import MapPage from './pages/MapPage';
 import KnowledgePage from './pages/KnowledgePage';
 import SettingsPage from './pages/SettingsPage';
+import NearbyPage from './pages/NearbyPage';
 import ProjectFormModal from './components/ProjectFormModal';
 import CommandPalette from './components/CommandPalette';
 import appIcon from './assets/app-icon.png';
@@ -137,6 +139,7 @@ export default function App() {
 
   useEffect(() => {
     let cancelled = false;
+    let offNearby: (() => void) | null = null;
     (async () => {
       try {
         await openDatabase();
@@ -147,6 +150,39 @@ export default function App() {
         await persistNow();
         const ai = await desktop.appInfo();
         if (cancelled) return;
+        // 订阅附近同事的传输历史事件，写入本机数据库
+        if (desktop.isElectron) {
+          offNearby = desktop.onNearbyEvent((ev) => {
+            try {
+              if (ev.type === 'transfer-start' && ev.item) {
+                const it = ev.item as Record<string, unknown>;
+                startNearbyTransfer({
+                  id: String(it.id || ''),
+                  direction: it.direction === 'send' ? 'send' : 'receive',
+                  peer_name: String(it.peer_name || ''),
+                  peer_id: (it.peer_id as string | null) ?? null,
+                  name: String(it.name || ''),
+                  file_count: Number(it.file_count || 0),
+                  total_bytes: Number(it.total_bytes || 0),
+                  save_path: (it.save_path as string | null) ?? null,
+                  paths_json: (it.paths_json as string | null) ?? null,
+                  created_at: typeof it.created_at === 'string' ? it.created_at : undefined,
+                });
+                setRev((r) => r + 1);
+              } else if (ev.type === 'transfer-end' && ev.id) {
+                finishNearbyTransfer(ev.id, {
+                  status: ev.status || 'done',
+                  error: ev.error ?? null,
+                  save_path: ev.save_path ?? null,
+                  finished_at: ev.finished_at,
+                });
+                setRev((r) => r + 1);
+              }
+            } catch (e) {
+              console.error('[nearby] history event failed', e);
+            }
+          });
+        }
         // 读取上次选择的外观模式
         try {
           const saved = listLocalState().find((r) => r.key === 'ui_theme')?.value;
@@ -189,6 +225,7 @@ export default function App() {
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       cancelled = true;
+      offNearby?.();
       window.removeEventListener('beforeunload', onUnload);
       window.removeEventListener('pagehide', onUnload);
       document.removeEventListener('visibilitychange', onVisibility);
@@ -251,6 +288,9 @@ export default function App() {
   } else if (pathPart === '/settings') {
     page = <SettingsPage />;
     menuKey = 'settings';
+  } else if (pathPart === '/nearby') {
+    page = <NearbyPage />;
+    menuKey = 'nearby';
   } else {
     page = <DashboardPage />;
     menuKey = 'dashboard';
@@ -324,6 +364,7 @@ export default function App() {
       { key: 'contacts', icon: <ContactsOutlined />, label: '通讯录' },
       { key: 'people', icon: <TeamOutlined />, label: '人员' },
       { key: 'map', icon: <EnvironmentOutlined />, label: '地图' },
+      { key: 'nearby', icon: <WifiOutlined />, label: '附近同事' },
       { key: 'sync', icon: <CloudSyncOutlined />, label: '同步队列' },
       { key: 'settings', icon: <SettingOutlined />, label: '设置' },
     ];
