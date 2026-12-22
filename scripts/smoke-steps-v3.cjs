@@ -5,14 +5,25 @@ module.exports = [
     wait: 500,
     code: `(function(){
   const r = window.__pk.repo;
-  const lib = r.listLibraryItems();
-  const orgs = r.listOrganizations();
-  const cts = r.listContacts();
-  const p = r.listProjects().find(x => x.code === 'XQ-2025-001');
+  const p = r.listProjects().find(x => x.code === 'XQ-2025-001') || r.listProjects()[0];
+  if (!p) return JSON.stringify({ error: '没有可用项目' });
   window.__s = { pid: p.id, lng0: p.lng, lat0: p.lat };
-  const plib = r.listProjectLibrary(p.id);
-  const pcts = r.listProjectContacts(p.id);
   const key = r.getTiandituKey();
+  // 自建夹具（不再依赖示例数据）
+  let lib = r.listLibraryItems();
+  if (!lib.length) {
+    r.createLibraryItem({ code: 'GB 50137-2011', title: '城市用地分类与规划建设用地标准', category: '规范标准' });
+    r.createLibraryItem({ code: 'GB 50201-2014', title: '防洪标准', category: '规范标准' });
+    lib = r.listLibraryItems();
+  }
+  let cts = r.listContacts();
+  if (!cts.some(c => c.name === '陈主任')) r.createContact({ name: '陈主任', phone: '139-0000-1001' });
+  cts = r.listContacts();
+  const orgs = r.listOrganizations();
+  let plib = r.listProjectLibrary(p.id);
+  if (!plib.length) r.addProjectLibrary(p.id, lib[0].id, '测试依据');
+  plib = r.listProjectLibrary(p.id);
+  const pcts = r.listProjectContacts(p.id);
 
   // CRUD 冒烟：单位 / 联系人 / 项目联系人 / 资料库 / 项目依据
   const no = r.createOrganization('冒烟测试单位', null);
@@ -143,7 +154,7 @@ module.exports = [
     wait: 600,
     code: `(function(){
   const r = window.__pk.repo;
-  const p = r.listProjects().find(x => x.code === 'XQ-2025-001');
+  const p = r.listProjects().find(x => x.code === 'XQ-2025-001') || r.listProjects()[0];
   return JSON.stringify({ lngChanged: p.lng !== window.__s.lng0, latChanged: p.lat !== window.__s.lat0, newLng: p.lng, newLat: p.lat, errors: window.__errors });
 })()`,
   },

@@ -7,7 +7,12 @@ module.exports = [
   const r = window.__pk.repo;
   const parent = r.listProjects()[0].id;
   const sub = r.createProject({ name: '自动化子项目（继承测试）', parent_id: parent, stage_id: 'stage-02' });
-  r.addMember(sub, r.listPeople()[0].id, '测试角色');
+  let people = r.listPeople();
+  if (!people.length) {
+    const pid = r.createPerson({ name: '冒烟人员', phone: '138-0000-0000' });
+    people = [{ id: pid, name: '冒烟人员' }];
+  }
+  if (people[0]) r.addMember(sub, people[0].id, '测试角色');
   window.__s = { parent, sub };
   const inh = r.listInheritedShared(sub);
   return JSON.stringify({ parent, sub, inheritedTopics: inh.topics.map(t => t.name), inheritedRefs: inh.refs.map(x => x.name) });

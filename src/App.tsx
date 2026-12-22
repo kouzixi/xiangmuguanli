@@ -18,6 +18,7 @@ import {
   SunOutlined,
   TeamOutlined,
   WifiOutlined,
+  InboxOutlined,
 } from '@ant-design/icons';
 import { AppCtx, type AppContextValue, type ThemeMode } from './app-context';
 import { desktop, isElectron } from './desktop';
@@ -42,6 +43,8 @@ import MapPage from './pages/MapPage';
 import KnowledgePage from './pages/KnowledgePage';
 import SettingsPage from './pages/SettingsPage';
 import NearbyPage from './pages/NearbyPage';
+import TrashPage from './pages/TrashPage';
+import { trashTotal } from './db/trash';
 import ProjectFormModal from './components/ProjectFormModal';
 import CommandPalette from './components/CommandPalette';
 import appIcon from './assets/app-icon.png';
@@ -365,6 +368,9 @@ export default function App() {
   } else if (pathPart === '/nearby') {
     page = <NearbyPage />;
     menuKey = 'nearby';
+  } else if (pathPart === '/trash') {
+    page = <TrashPage />;
+    menuKey = 'trash';
   } else {
     page = <DashboardPage />;
     menuKey = 'dashboard';
@@ -428,6 +434,12 @@ export default function App() {
       </div>
     );
   } else {
+    let trashCount = 0;
+    try {
+      trashCount = trashTotal();
+    } catch {
+      trashCount = 0;
+    }
     const menuItems = [
       { key: 'dashboard', icon: <DashboardOutlined />, label: '工作台' },
       { key: 'projects', icon: <ProjectOutlined />, label: '项目' },
@@ -440,6 +452,7 @@ export default function App() {
       { key: 'map', icon: <EnvironmentOutlined />, label: '地图' },
       { key: 'nearby', icon: <WifiOutlined />, label: '附近同事' },
       { key: 'sync', icon: <CloudSyncOutlined />, label: '同步队列' },
+      { key: 'trash', icon: <InboxOutlined />, label: `回收站${trashCount > 0 ? ` (${trashCount})` : ''}` },
       { key: 'settings', icon: <SettingOutlined />, label: '设置' },
     ];
     body = (

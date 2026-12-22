@@ -335,7 +335,7 @@ export default function LibraryPage({ initialItemId }: { initialItemId?: string 
           </Tooltip>
           <Popconfirm
             title="删除这条资料？"
-            description="只删除资料库记录，资料库文件夹里已复制的文件会保留。"
+            description="只删除资料库记录，资料库文件夹里已复制的文件会保留。可在「回收站」恢复。"
             okText="删除"
             cancelText="取消"
             onConfirm={() => {

@@ -1125,7 +1125,7 @@ export default function CanvasView({
   const confirmDeleteTopic = (t: Topic) => {
     modal.confirm({
       title: '删除主题',
-      content: '主题下的子主题和文件引用会移动到上一级（文件本身不会受到影响）。',
+      content: '主题下的子主题和文件引用会移动到上一级（文件本身不会受到影响）。删除后可在「回收站」恢复。',
       okText: '删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -1141,7 +1141,7 @@ export default function CanvasView({
   const confirmDeleteRef = (r: FileRef) => {
     modal.confirm({
       title: '移除文件引用',
-      content: '只是从画布上移除这条引用，电脑上的文件不会被删除。',
+      content: '只是从画布上移除这条引用，电脑上的文件不会被删除。可在「回收站」恢复。',
       okText: '移除',
       okButtonProps: { danger: true },
       cancelText: '取消',

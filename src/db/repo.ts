@@ -611,9 +611,10 @@ export function setTopicNumbered(id: string, numbered: boolean): void {
 }
 
 export function deleteFileRef(id: string): void {
-  run('UPDATE file_refs SET deleted_at = ?, updated_at = ? WHERE id = ?', [nowIso(), nowIso(), id]);
+  const t = nowIso();
+  run('UPDATE file_refs SET deleted_at = ?, updated_at = ? WHERE id = ?', [t, t, id]);
+  // 全文索引是本机缓存，可重建；待办上的 file_ref_id 保留（回收站恢复文件后关联自动恢复）
   run('DELETE FROM file_texts WHERE ref_id = ?', [id]);
-  run('UPDATE todos SET file_ref_id = NULL, updated_at = ? WHERE file_ref_id = ? AND deleted_at IS NULL', [nowIso(), id]);
 }
 
 export function getCanvasMeta(projectId: string): CanvasMeta {

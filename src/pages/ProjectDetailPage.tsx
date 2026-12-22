@@ -59,7 +59,7 @@ export default function ProjectDetailPage({ projectId, initialTab, initialNodeKe
   const confirmDelete = () => {
     modal.confirm({
       title: '删除项目',
-      content: `确定删除「${project.name}」吗？项目下的子项目也会一起删除（软删除）。`,
+      content: `确定删除「${project.name}」吗？项目下的主题、资料、待办等会一起从界面隐藏（电脑上的文件不受影响）。之后可在左侧「回收站」一键恢复。`,
       okText: '删除',
       okButtonProps: { danger: true },
       cancelText: '取消',

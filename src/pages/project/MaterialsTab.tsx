@@ -467,7 +467,7 @@ export default function MaterialsTab({ project }: Props) {
               </Tooltip>
               <Popconfirm
                 title="移除引用？"
-                description="只从项目里移除引用，电脑上的文件不会被删除。"
+                description="只从项目里移除引用，电脑上的文件不会被删除。可在「回收站」恢复。"
                 okText="移除"
                 cancelText="取消"
                 onConfirm={() => {

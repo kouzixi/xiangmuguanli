@@ -5,7 +5,8 @@ module.exports = [
     wait: 600,
     code: `(function(){
   const r = window.__pk.repo;
-  const p = r.listProjects().find(x => x.code === 'XQ-2025-001');
+  const p = r.listProjects().find(x => x.code === 'XQ-2025-001') || r.listProjects()[0];
+  if (!p) return JSON.stringify({ error: '没有可用项目' });
   window.__s = { pid: p.id };
   const docs0 = r.listKnowledgeDocs().length;
   const reviews0 = r.listReviews(p.id).length;

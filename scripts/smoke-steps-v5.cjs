@@ -30,7 +30,7 @@ module.exports = [
   const r = window.__pk.repo;
   const fi = window.__pk.fileIndex;
   const dir = ${JSON.stringify(DIR)};
-  const p = r.listProjects().find(x => x.code === 'XQ-2025-001');
+  const p = r.listProjects().find(x => x.code === 'XQ-2025-001') || r.listProjects()[0];
   const tid = r.createTopic(p.id, null, 'V5 全文检索与分组测试');
   const add = (name, size) => r.addFileRef(p.id, tid, { path: dir + '/' + name, name, size: size || 100, modified: 1766000000000 });
   const names = ['note-utf8.txt','sample.pdf','sample.docx','sample.xlsx','sample.dxf','photo-1.jpg','photo-2.png','drawing-1.pdf'];
