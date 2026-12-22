@@ -10,22 +10,31 @@ import {
   useEdgesState,
 } from '@xyflow/react';
 import type { Edge, Node, NodeProps, NodeTypes, ReactFlowInstance } from '@xyflow/react';
-import { App, Button, Checkbox, Dropdown, Empty, Input, Modal, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Checkbox, Dropdown, Empty, Input, Modal, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import {
   AimOutlined,
   ApartmentOutlined,
   ArrowDownOutlined,
   ArrowUpOutlined,
+  BgColorsOutlined,
   CheckSquareOutlined,
+  CopyOutlined,
   DeleteOutlined,
+  DisconnectOutlined,
+  DownOutlined,
+  EditOutlined,
   FileAddOutlined,
+  FileTextOutlined,
   FolderAddOutlined,
+  InboxOutlined,
   LinkOutlined,
   OrderedListOutlined,
   PlusOutlined,
   ReloadOutlined,
   RightOutlined,
   SearchOutlined,
+  SwapOutlined,
+  UpOutlined,
 } from '@ant-design/icons';
 import {
   addFileRef,
@@ -76,6 +85,7 @@ import {
 } from '../utils';
 import ColorSwatches from './ColorSwatches';
 import PromptDialog from './PromptDialog';
+import ContextMenu, { MENU_COLORS, useContextMenu, type CtxMenuItems } from './ContextMenu';
 
 // ------------------------------------------------------------
 // 节点数据与自定义节点渲染
@@ -655,12 +665,32 @@ export default function CanvasView({
   project: ProjectView;
   initialNodeKey?: string | null;
 }) {
-  const { rev, bump, theme } = useApp();
+  const { rev, bump, theme, navigate } = useApp();
   const { message, modal } = App.useApp();
+  const { ctxState, show: showCtxMenu, hide: hideCtxMenu } = useContextMenu();
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [outlineQ, setOutlineQ] = useState('');
   const [onlyTodoFiles, setOnlyTodoFiles] = useState(false);
+  /** 画布视图：思维导图（ReactFlow） / 缩略图卡片墙 */
+  const [viewMode, setViewModeState] = useState<'mind' | 'thumb'>(() => {
+    try {
+      const v = getLocalState('canvas_view_mode');
+      if (v === 'thumb') return 'thumb';
+    } catch {
+      /* ignore */
+    }
+    return 'mind';
+  });
+  const [thumbQ, setThumbQ] = useState('');
+  const setViewMode = (m: 'mind' | 'thumb') => {
+    setViewModeState(m);
+    try {
+      setLocalState('canvas_view_mode', m);
+    } catch {
+      /* ignore */
+    }
+  };
   const [groupMode, setGroupModeState] = useState<CanvasGroupMode>(() => {
     try {
       const v = getLocalState('canvas_group_mode');
@@ -908,12 +938,13 @@ export default function CanvasView({
   // ---- 弹窗状态 ----
   const [prompt, setPrompt] = useState<{
     open: boolean;
-    mode: 'newTopic' | 'childTopic' | 'renameTopic' | 'fileTodo';
+    mode: 'newTopic' | 'childTopic' | 'renameTopic' | 'fileTodo' | 'note';
     title: string;
     defaultValue: string;
     parentId?: string | null;
     topicId?: string;
     refId?: string;
+    nodeKey?: string;
   }>({ open: false, mode: 'newTopic', title: '', defaultValue: '' });
 
   const openFileTodoPrompt = (ref: FileRef) => {
@@ -972,6 +1003,9 @@ export default function CanvasView({
     } else if (prompt.mode === 'fileTodo' && prompt.refId) {
       createFileTodo(project.id, prompt.refId, value);
       message.success('文件待办已添加');
+    } else if (prompt.mode === 'note' && prompt.nodeKey) {
+      setCanvasNote(project.id, prompt.nodeKey, value);
+      message.success('备注已保存');
     }
     setPrompt((p) => ({ ...p, open: false }));
     bump();
@@ -1160,6 +1194,448 @@ export default function CanvasView({
     message.success('已重置为自动布局');
     setTimeout(() => void rf?.fitView({ padding: 0.25, duration: 300 }), 80);
   };
+
+  // ---- 画布节点右键菜单 ----
+  const copyText = (text: string, ok: string) => {
+    try {
+      void navigator.clipboard
+        .writeText(text)
+        .then(() => message.success(ok))
+        .catch(() => message.warning('复制失败，请检查剪贴板权限'));
+    } catch {
+      message.warning('复制失败，请检查剪贴板权限');
+    }
+  };
+
+  const topicPathOf = (topicId: string | undefined): string => {
+    if (!topicId) return project.name;
+    const parts: string[] = [];
+    const seen = new Set<string>();
+    let cur = data.topics.find((t) => t.id === topicId);
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      parts.unshift(cur.name);
+      const pid: string | null = cur.parent_id;
+      cur = pid ? data.topics.find((t) => t.id === pid) : undefined;
+    }
+    return [project.name, ...parts].join(' / ');
+  };
+
+  const openNotePrompt = (nodeKey: string) => {
+    const existing = data.meta.notes[nodeKey] ?? '';
+    setPrompt({
+      open: true,
+      mode: 'note',
+      title: existing ? '编辑备注' : '添加备注',
+      defaultValue: existing,
+      nodeKey,
+    });
+  };
+
+  const focusNode = (nodeId: string) => {
+    setSelectedKey(nodeId);
+    void rf?.fitView({ nodes: [{ id: nodeId }], padding: 0.4, duration: 300, maxZoom: 1.2 });
+  };
+
+  const collectTopicIds = (rootId: string): Set<string> => {
+    const ids = new Set<string>([rootId]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const t of data.topics) {
+        if (t.parent_id && ids.has(t.parent_id) && !ids.has(t.id)) {
+          ids.add(t.id);
+          changed = true;
+        }
+      }
+    }
+    return ids;
+  };
+
+  /** 某主题（含子孙主题）下所有分组节点的 key（group:topic:xxx:cat 形式） */
+  const topicGroupKeys = (topicId: string): string[] => {
+    const ids = collectTopicIds(topicId);
+    return built.nodes
+      .filter((n) => {
+        if (n.data.kind !== 'group' || !n.data.parentKey) return false;
+        if (!n.data.parentKey.startsWith('topic:')) return false;
+        return ids.has(n.data.parentKey.slice('topic:'.length));
+      })
+      .map((n) => n.data.nodeKey);
+  };
+
+  const flattenTopics = (): Array<{ topic: Topic; depth: number }> => {
+    const ids = new Set(data.topics.map((t) => t.id));
+    const byParent = new Map<string | null, Topic[]>();
+    for (const t of data.topics) {
+      const pid = t.parent_id && ids.has(t.parent_id) ? t.parent_id : null;
+      const arr = byParent.get(pid) ?? [];
+      arr.push(t);
+      byParent.set(pid, arr);
+    }
+    const out: Array<{ topic: Topic; depth: number }> = [];
+    const walk = (pid: string | null, depth: number) => {
+      for (const t of byParent.get(pid) ?? []) {
+        out.push({ topic: t, depth });
+        walk(t.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  };
+
+  const topicPickItems = (prefix: string): CtxMenuItems => [
+    ...flattenTopics().map(({ topic, depth }) => ({
+      key: `${prefix}${topic.id}`,
+      label: `${'\u3000'.repeat(depth)}${topic.name}`,
+    })),
+    { type: 'divider' as const },
+    { key: `${prefix}inbox`, label: '收集箱（未分类）' },
+  ];
+
+  const colorMenuItems = (nodeKey: string): CtxMenuItems => {
+    const cur = data.meta.colors[nodeKey];
+    return [
+      ...MENU_COLORS.map((c) => ({
+        key: `color:${c.value}`,
+        label: (
+          <span className="ctx-color-item">
+            <i className="ctx-color-dot" style={{ background: c.value }} />
+            <span>{c.label}</span>
+            {cur === c.value ? <span className="ctx-color-check">当前</span> : null}
+          </span>
+        ),
+      })),
+      { type: 'divider' as const },
+      { key: 'color:clear', label: '清除颜色' },
+    ];
+  };
+
+  const buildNodeMenuItems = (d: CanvasNodeData): CtxMenuItems => {
+    const items: CtxMenuItems = [{ key: 'focus', label: '聚焦此节点', icon: <AimOutlined /> }];
+
+    if (d.kind === 'project') {
+      items.push({ type: 'divider' }, { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> });
+      return items;
+    }
+
+    if (d.kind === 'topic') {
+      const topic = data.topics.find((t) => t.id === d.topicId);
+      if (!topic) return items;
+      items.push(
+        { type: 'divider' },
+        { key: 'rename', label: <span>重命名<span className="ctx-kbd">F2</span></span>, icon: <EditOutlined /> },
+        { key: 'note', label: data.meta.notes[d.nodeKey] ? '编辑备注' : '添加备注', icon: <FileTextOutlined /> },
+        { key: 'color', label: '颜色', icon: <BgColorsOutlined />, children: colorMenuItems(d.nodeKey) },
+        { key: 'expandChildren', label: '展开全部子节点', icon: <DownOutlined /> },
+        { key: 'collapseChildren', label: '收起全部子节点', icon: <UpOutlined /> },
+        { type: 'divider' },
+        { key: 'newSubtopic', label: '新建子主题', icon: <PlusOutlined /> },
+        { key: 'addFiles', label: '添加文件到该主题', icon: <FileAddOutlined /> },
+        { key: 'addLink', label: '添加网址', icon: <LinkOutlined /> },
+        { type: 'divider' },
+        { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> },
+        { key: 'copyPath', label: '复制路径', icon: <CopyOutlined /> },
+        { type: 'divider' },
+        { key: 'delete', label: '删除主题', danger: true, icon: <DeleteOutlined /> },
+      );
+      return items;
+    }
+
+    if (d.kind === 'file') {
+      const ref = data.refs.find((r) => r.id === d.refId);
+      if (!ref) return items;
+      items.push(
+        { type: 'divider' },
+        { key: 'openFile', label: '打开文件', icon: <RightOutlined /> },
+        {
+          key: 'note',
+          label: data.meta.notes[d.nodeKey] ? '查看/编辑备注' : '添加备注',
+          icon: <FileTextOutlined />,
+        },
+        { key: 'color', label: '颜色', icon: <BgColorsOutlined />, children: colorMenuItems(d.nodeKey) },
+        { type: 'divider' },
+        { key: 'move', label: '移动到', icon: <SwapOutlined />, children: topicPickItems('move:') },
+      );
+      if (ref.topic_id) {
+        items.push({ key: 'unlink', label: '取消关联', icon: <DisconnectOutlined /> });
+      }
+      items.push(
+        { key: 'addTo', label: '添加到主题', icon: <ApartmentOutlined />, children: topicPickItems('addTo:') },
+        { key: 'fileTodo', label: '按待办', icon: <CheckSquareOutlined /> },
+        { key: 'viewTodos', label: '查看待办', icon: <OrderedListOutlined /> },
+        { type: 'divider' },
+        { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> },
+        { key: 'copyPath', label: '复制路径', icon: <CopyOutlined /> },
+        { type: 'divider' },
+        { key: 'delete', label: '删除文件', danger: true, icon: <DeleteOutlined /> },
+      );
+      return items;
+    }
+
+    if (d.kind === 'group') {
+      items.push(
+        { type: 'divider' },
+        {
+          key: 'toggleGroup',
+          label: d.collapsed ? '展开' : '收起',
+          icon: d.collapsed ? <DownOutlined /> : <UpOutlined />,
+        },
+        { key: 'expandAll', label: '全部展开', icon: <DownOutlined /> },
+        { key: 'collapseAll', label: '全部收起', icon: <UpOutlined /> },
+        { key: 'color', label: '颜色', icon: <BgColorsOutlined />, children: colorMenuItems(d.nodeKey) },
+        { type: 'divider' },
+        { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> },
+      );
+      return items;
+    }
+
+    if (d.kind === 'inbox') {
+      items.push(
+        { type: 'divider' },
+        { key: 'inboxAddFiles', label: '添加文件到收集箱', icon: <FileAddOutlined /> },
+        { type: 'divider' },
+        { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> },
+      );
+      return items;
+    }
+
+    if (d.kind === 'link') {
+      items.push(
+        { type: 'divider' },
+        { key: 'openUrl', label: '打开网址', icon: <LinkOutlined /> },
+        { key: 'copyUrl', label: '复制网址', icon: <CopyOutlined /> },
+        { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> },
+      );
+      return items;
+    }
+
+    // 只读共享节点：sharedTopic / sharedFile
+    items.push({ type: 'divider' }, { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> });
+    return items;
+  };
+
+  const applyGroupsCollapsed = (keys: string[], collapsed: boolean) => {
+    if (!keys.length) {
+      message.info('该范围下没有可展开 / 收起的文件分组');
+      return;
+    }
+    if (groupMode === 'expanded') {
+      // 展开全部模式下分组被强制展开，先切回「按类型分组」再应用折叠状态
+      setGroupModeState('list');
+      try {
+        setLocalState('canvas_group_mode', 'list');
+      } catch {
+        /* ignore */
+      }
+    }
+    setCanvasCollapsedBatch(project.id, keys, collapsed);
+    bump();
+  };
+
+  const handleNodeMenu = (key: string, d: CanvasNodeData) => {
+    const topic = d.topicId ? data.topics.find((t) => t.id === d.topicId) : undefined;
+    const ref = d.refId ? data.refs.find((r) => r.id === d.refId) : undefined;
+
+    if (key === 'focus') {
+      focusNode(d.nodeKey);
+      return;
+    }
+    if (key === 'color') return;
+    if (key.startsWith('color:')) {
+      const v = key.slice('color:'.length);
+      setCanvasColor(project.id, d.nodeKey, v === 'clear' ? null : v);
+      bump();
+      return;
+    }
+    if (key === 'copyName') {
+      copyText(d.label, '已复制名称');
+      return;
+    }
+    if (key === 'copyPath') {
+      if (d.kind === 'topic') copyText(topicPathOf(d.topicId), '已复制主题路径');
+      else copyText(d.path ?? d.label, '已复制路径');
+      return;
+    }
+    if (key === 'rename') {
+      if (topic) openRenameTopic(topic);
+      return;
+    }
+    if (key === 'note') {
+      openNotePrompt(d.nodeKey);
+      return;
+    }
+    if (key === 'expandChildren') {
+      if (topic) applyGroupsCollapsed(topicGroupKeys(topic.id), false);
+      return;
+    }
+    if (key === 'collapseChildren') {
+      if (topic) applyGroupsCollapsed(topicGroupKeys(topic.id), true);
+      return;
+    }
+    if (key === 'newSubtopic') {
+      if (topic) openNewTopic(topic.id);
+      return;
+    }
+    if (key === 'addFiles') {
+      if (topic) void addFilesTo(topic.id, 'files');
+      return;
+    }
+    if (key === 'addLink') {
+      if (topic) openLinkModal(topic.id);
+      return;
+    }
+    if (key === 'delete') {
+      if (d.kind === 'topic' && topic) confirmDeleteTopic(topic);
+      else if (d.kind === 'file' && ref) confirmDeleteRef(ref);
+      return;
+    }
+    if (key === 'openFile') {
+      if (ref) void openRefFile(ref);
+      return;
+    }
+    if (key === 'unlink') {
+      if (!ref) return;
+      updateFileRef(ref.id, { topic_id: null });
+      bump();
+      message.success('已取消关联，文件已移入收集箱');
+      return;
+    }
+    if (key.startsWith('move:') || key.startsWith('addTo:')) {
+      if (!ref) return;
+      const prefix = key.startsWith('move:') ? 'move:' : 'addTo:';
+      const raw = key.slice(prefix.length);
+      const target = raw === 'inbox' ? null : raw;
+      updateFileRef(ref.id, { topic_id: target });
+      bump();
+      message.success(target ? '已移动到主题' : '已移动到收集箱');
+      return;
+    }
+    if (key === 'fileTodo') {
+      if (ref) openFileTodoPrompt(ref);
+      return;
+    }
+    if (key === 'viewTodos') {
+      navigate('/todos');
+      return;
+    }
+    if (key === 'toggleGroup') {
+      toggleGroup(d.nodeKey, !(d.collapsed ?? false));
+      return;
+    }
+    if (key === 'expandAll' || key === 'collapseAll') {
+      let keys: string[] = [];
+      if (d.parentKey && d.parentKey.startsWith('topic:')) {
+        keys = topicGroupKeys(d.parentKey.slice('topic:'.length));
+      } else if (d.parentKey) {
+        keys = built.nodes
+          .filter((n) => n.data.kind === 'group' && n.data.parentKey === d.parentKey)
+          .map((n) => n.data.nodeKey);
+      }
+      applyGroupsCollapsed(keys, key === 'collapseAll');
+      return;
+    }
+    if (key === 'inboxAddFiles') {
+      void addFilesTo(null, 'files');
+      return;
+    }
+    if (key === 'openUrl') {
+      void openUrl(d.url);
+      return;
+    }
+    if (key === 'copyUrl') {
+      copyText(d.url ?? d.label, '已复制网址');
+      return;
+    }
+  };
+
+  // ---- 缩略图视图数据 ----
+  const thumbNodes = useMemo(() => {
+    const q = thumbQ.trim().toLowerCase();
+    if (!q) return built.nodes;
+    return built.nodes.filter((n) => n.data.label.toLowerCase().includes(q));
+  }, [built.nodes, thumbQ]);
+
+  const thumbDepth = useMemo(() => {
+    const parentOf = new Map<string, string>();
+    const topicIds = new Set(data.topics.map((t) => t.id));
+    parentOf.set('project', '');
+    for (const t of data.topics) {
+      parentOf.set(
+        `topic:${t.id}`,
+        t.parent_id && topicIds.has(t.parent_id) ? `topic:${t.parent_id}` : 'project',
+      );
+    }
+    for (const r of data.refs) {
+      parentOf.set(`ref:${r.id}`, r.topic_id && topicIds.has(r.topic_id) ? `topic:${r.topic_id}` : 'inbox');
+    }
+    for (const w of data.links) {
+      parentOf.set(`link:${w.id}`, w.topic_id && topicIds.has(w.topic_id) ? `topic:${w.topic_id}` : 'inbox');
+    }
+    parentOf.set('inbox', 'project');
+    const inheritedIds = new Set(data.inheritedTopics.map((t) => t.id));
+    for (const t of data.inheritedTopics) {
+      parentOf.set(
+        `shared:topic:${t.id}`,
+        t.parent_id && inheritedIds.has(t.parent_id) ? `shared:topic:${t.parent_id}` : 'project',
+      );
+    }
+    for (const r of data.inheritedRefs) {
+      parentOf.set(`shared:ref:${r.id}`, r.topic_id ? `shared:topic:${r.topic_id}` : 'project');
+    }
+    for (const n of built.nodes) {
+      if (n.data.kind === 'group' && n.data.parentKey) parentOf.set(n.id, n.data.parentKey);
+    }
+    const cache = new Map<string, number>();
+    const depthOf = (id: string, guard: Set<string>): number => {
+      const hit = cache.get(id);
+      if (hit !== undefined) return hit;
+      if (guard.has(id)) return 0;
+      guard.add(id);
+      const p = parentOf.get(id);
+      let dv = 0;
+      if (p && p !== '') dv = depthOf(p, guard) + 1;
+      cache.set(id, dv);
+      return dv;
+    };
+    for (const n of built.nodes) depthOf(n.id, new Set());
+    return (id: string) => cache.get(id) ?? 1;
+  }, [data, built.nodes]);
+
+  const topicChildCount = (topicId: string | undefined): number => {
+    if (!topicId) return 0;
+    const kids = data.topics.filter((t) => t.parent_id === topicId).length;
+    const refs = data.refs.filter((r) => r.topic_id === topicId).length;
+    const links = data.links.filter((w) => w.topic_id === topicId).length;
+    return kids + refs + links;
+  };
+
+  const focusFromThumb = (nodeId: string) => {
+    setSelectedKey(nodeId);
+    setViewMode('mind');
+    requestAnimationFrame(() => {
+      void rf?.fitView({ nodes: [{ id: nodeId }], padding: 0.4, duration: 300, maxZoom: 1.2 });
+    });
+  };
+
+  // 快捷键 F2：重命名选中的主题
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F2' || !selTopic) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      const modalOpen = Array.from(document.querySelectorAll('.ant-modal-wrap')).some((el) => {
+        const w = el as HTMLElement;
+        return w.style.display !== 'none' && w.offsetParent !== null;
+      });
+      if (modalOpen) return;
+      e.preventDefault();
+      openRenameTopic(selTopic);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selTopic]);
 
   const renderOutline = (parentId: string | null, depth: number, list: Topic[]): React.ReactNode => {
     return list
@@ -1371,11 +1847,86 @@ export default function CanvasView({
               </Button>
             </Tooltip>
           </div>
+          <div className="cv-toolbar-group cv-toolbar-view">
+            <Segmented
+              size="small"
+              value={viewMode}
+              onChange={(v) => setViewMode(v === 'thumb' ? 'thumb' : 'mind')}
+              options={[
+                { label: '思维导图', value: 'mind' },
+                { label: '缩略图', value: 'thumb' },
+              ]}
+            />
+          </div>
         </div>
         <div
           className="cv-flow"
-          title="拖拽节点可调整位置 · 双击列表节点展开 / 收起 · 选中文件按 T 记待办 · Shift+T 只看要做的"
+          title="拖拽节点可调整位置 · 双击列表节点展开 / 收起 · 选中文件按 T 记待办 · Shift+T 只看要做的 · 右键节点打开快捷菜单"
         >
+          {viewMode === 'thumb' && (
+            <div className="cv-thumb-view">
+              <div className="cv-thumb-head">
+                <Input
+                  size="small"
+                  allowClear
+                  prefix={<SearchOutlined />}
+                  placeholder="搜索缩略图…"
+                  value={thumbQ}
+                  onChange={(e) => setThumbQ(e.target.value)}
+                  style={{ width: 220 }}
+                />
+                <span className="cv-thumb-tip">
+                  共 {thumbNodes.length} 个节点 · 点击卡片回到思维导图并聚焦
+                </span>
+              </div>
+              {thumbNodes.length === 0 ? (
+                <div className="cv-thumb-empty">没有匹配的节点</div>
+              ) : (
+                <div className="cv-thumb-grid">
+                  {thumbNodes.map((n) => {
+                    const d = n.data;
+                    const indent = thumbDepth(n.id);
+                    const isTopicLike =
+                      d.kind === 'topic' ||
+                      d.kind === 'inbox' ||
+                      d.kind === 'project' ||
+                      d.kind === 'sharedTopic';
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        className={cn(
+                          'cv-thumb-card',
+                          `cv-thumb-${d.kind}`,
+                          selectedKey === n.id && 'is-active',
+                        )}
+                        style={{ paddingLeft: 8 + indent * 8 }}
+                        title={d.sublabel ? `${d.label}\n${d.sublabel}` : d.label}
+                        onClick={() => focusFromThumb(n.id)}
+                      >
+                        {isTopicLike ? (
+                          <span className="cv-thumb-dot" style={{ background: d.color }} />
+                        ) : d.kind === 'group' ? (
+                          <OrderedListOutlined className="cv-thumb-ico" />
+                        ) : d.kind === 'inbox' ? (
+                          <InboxOutlined className="cv-thumb-ico" />
+                        ) : d.kind === 'link' ? (
+                          <LinkOutlined className="cv-thumb-ico" />
+                        ) : (
+                          <FileTextOutlined className="cv-thumb-ico" />
+                        )}
+                        <span className="cv-thumb-name">{d.label}</span>
+                        {d.kind === 'topic' ? (
+                          <span className="cv-thumb-count">{topicChildCount(d.topicId)}</span>
+                        ) : null}
+                        {d.shared ? <span className="cv-thumb-shared">公共</span> : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           <ReactFlow
             colorMode={theme}
             nodes={nodes}
@@ -1391,7 +1942,17 @@ export default function CanvasView({
             onlyRenderVisibleElements
             nodesConnectable={false}
             deleteKeyCode={null}
-            onNodeClick={(_e, node) => setSelectedKey(node.id)}
+            onNodeClick={(e, node) => {
+              if (e.button === 2) return;
+              setSelectedKey(node.id);
+            }}
+            onNodeContextMenu={(e, node) => {
+              e.preventDefault();
+              const d = node.data as CanvasNodeData;
+              const items = buildNodeMenuItems(d);
+              if (!items.length) return;
+              showCtxMenu(e, items, (key) => handleNodeMenu(key, d));
+            }}
             onNodeDoubleClick={(_e, node) => {
               const d = node.data as CanvasNodeData;
               if (d.kind === 'group') toggleGroup(d.nodeKey, !(d.collapsed ?? false));
@@ -1948,7 +2509,13 @@ export default function CanvasView({
         open={prompt.open}
         title={prompt.title}
         defaultValue={prompt.defaultValue}
-        placeholder={prompt.mode === 'fileTodo' ? '要办的事，例如：核对这条图纸的编号与版本' : '输入主题名称'}
+        placeholder={
+          prompt.mode === 'fileTodo'
+            ? '要办的事，例如：核对这条图纸的编号与版本'
+            : prompt.mode === 'note'
+              ? '输入节点备注'
+              : '输入主题名称'
+        }
         okText={prompt.mode === 'fileTodo' ? '记下待办' : undefined}
         onCancel={() => setPrompt((p) => ({ ...p, open: false }))}
         onOk={onPromptOk}
@@ -1981,6 +2548,9 @@ export default function CanvasView({
           />
         </div>
       </Modal>
+
+      {/* 节点 / 画布右键菜单 */}
+      <ContextMenu state={ctxState} onClose={hideCtxMenu} />
     </div>
   );
 }

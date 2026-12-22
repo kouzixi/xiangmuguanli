@@ -1,22 +1,21 @@
 import { useMemo, useState } from 'react';
-import { App, Button, Col, Dropdown, Empty, Input, Progress, Row, Select, Space, Tag, Tooltip } from 'antd';
+import { Button, Col, Dropdown, Empty, Input, Progress, Row, Select, Space, Tag, Tooltip } from 'antd';
 import {
-  ApartmentOutlined,
-  DeleteOutlined,
-  EditOutlined,
   EllipsisOutlined,
   PlusOutlined,
   PushpinFilled,
   PushpinOutlined,
 } from '@ant-design/icons';
 import { useApp } from '../app-context';
-import { deleteProject, listProjects, listStages, setProjectPinned } from '../db/repo';
-import type { ProjectView } from '../types';
+import { listProjects, listStages, setProjectPinned } from '../db/repo';
 import { DEAL_STATUS } from '../utils';
+import ContextMenu, { useContextMenu } from '../components/ContextMenu';
+import { useProjectMenu } from '../components/ProjectContextMenu';
 
 export default function ProjectsPage() {
-  const { rev, bump, navigate, openNewProject, openEditProject } = useApp();
-  const { message, modal } = App.useApp();
+  const { rev, bump, navigate, openNewProject } = useApp();
+  const menuFor = useProjectMenu();
+  const { ctxState, show: showCtxMenu, hide: hideCtxMenu } = useContextMenu();
   const [search, setSearch] = useState('');
   const [stageId, setStageId] = useState<string | undefined>();
   const [dealStatus, setDealStatus] = useState<string | undefined>();
@@ -26,26 +25,6 @@ export default function ProjectsPage() {
     () => listProjects({ search, stageId, dealStatus }),
     [rev, search, stageId, dealStatus],
   );
-
-  const onMenu = (key: string, p: ProjectView) => {
-    if (key === 'edit') openEditProject(p.id);
-    if (key === 'canvas') navigate(`/projects/${p.id}?tab=canvas`);
-    if (key === 'sub') openNewProject(p.id);
-    if (key === 'delete') {
-      modal.confirm({
-        title: '删除项目',
-        content: `确定删除「${p.name}」吗？项目下的子项目也会一起删除（软删除，可在数据库层面恢复）。`,
-        okText: '删除',
-        okButtonProps: { danger: true },
-        cancelText: '取消',
-        onOk: () => {
-          deleteProject(p.id);
-          bump();
-          message.success('项目已删除');
-        },
-      });
-    }
-  };
 
   return (
     <div className="page">
@@ -96,9 +75,19 @@ export default function ProjectsPage() {
         </div>
       ) : (
         <Row gutter={[14, 14]}>
-          {projects.map((p) => (
+          {projects.map((p) => {
+            const menu = menuFor(p);
+            return (
             <Col xs={24} md={12} xl={8} key={p.id}>
-              <div className="proj-card" onClick={() => navigate(`/projects/${p.id}`)}>
+              <div
+                className="proj-card"
+                onClick={() => navigate(`/projects/${p.id}`)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  showCtxMenu(e, menu.items, menu.onClick);
+                }}
+              >
                 <div className="proj-card-bar" style={{ background: p.color ?? p.stage_color ?? '#94a3b8' }} />
                 <div className="proj-card-body">
                   <div className="proj-card-top">
@@ -120,14 +109,8 @@ export default function ProjectsPage() {
                       <Dropdown
                         trigger={['click']}
                         menu={{
-                          items: [
-                            { key: 'edit', label: '编辑项目', icon: <EditOutlined /> },
-                            { key: 'canvas', label: '打开画布', icon: <ApartmentOutlined /> },
-                            { key: 'sub', label: '新建子项目', icon: <PlusOutlined /> },
-                            { type: 'divider' },
-                            { key: 'delete', label: '删除项目', danger: true, icon: <DeleteOutlined /> },
-                          ],
-                          onClick: ({ key }) => onMenu(key, p),
+                          items: menu.items,
+                          onClick: ({ key }) => menu.onClick(key),
                         }}
                       >
                         <Button type="text" size="small" icon={<EllipsisOutlined />} />
@@ -166,9 +149,12 @@ export default function ProjectsPage() {
                 </div>
               </div>
             </Col>
-          ))}
+            );
+          })}
         </Row>
       )}
+
+      <ContextMenu state={ctxState} onClose={hideCtxMenu} />
     </div>
   );
 }

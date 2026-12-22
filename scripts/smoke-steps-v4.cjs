@@ -25,7 +25,8 @@ module.exports = [
   r.deleteKnowledgeDoc(docId);
   const docGone = !r.getKnowledgeDoc(docId);
 
-  const contact = r.listContacts()[0];
+  let contact = r.listContacts()[0];
+  if (!contact) { const cid = r.createContact({ name: '冒烟联系人' }); contact = r.listContacts().find(c => c.id === cid); }
   const rid = r.createReview(p.id, { level: '局审', status: 'passed', review_date: '2026-12-20', opinion: '通过' });
   r.addReviewParticipant(rid, 'contact', contact.id, ['评审专家', '专家组长'], null);
   const revAfter = r.listReviews(p.id).find(x => x.id === rid);

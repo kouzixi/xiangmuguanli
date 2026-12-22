@@ -15,9 +15,13 @@ import { useApp } from '../app-context';
 import { listProjects, listTodos, stageStats, todoSummary, toggleTodo } from '../db/repo';
 import { DEAL_STATUS, cn } from '../utils';
 import DueTag from '../components/DueTag';
+import ContextMenu, { useContextMenu } from '../components/ContextMenu';
+import { useProjectMenu } from '../components/ProjectContextMenu';
 
 export default function DashboardPage() {
   const { rev, bump, navigate, openNewProject } = useApp();
+  const menuFor = useProjectMenu();
+  const { ctxState, show: showCtxMenu, hide: hideCtxMenu } = useContextMenu();
   const projects = useMemo(() => listProjects(), [rev]);
   const stats = useMemo(() => stageStats(), [rev]);
   const summary = useMemo(() => todoSummary(), [rev]);
@@ -159,8 +163,19 @@ export default function DashboardPage() {
               <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无项目" />
             ) : (
               <div className="recent-list">
-                {recent.map((p) => (
-                  <div key={p.id} className="recent-item" onClick={() => navigate(`/projects/${p.id}`)}>
+                {recent.map((p) => {
+                  const menu = menuFor(p);
+                  return (
+                  <div
+                    key={p.id}
+                    className="recent-item"
+                    onClick={() => navigate(`/projects/${p.id}`)}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      showCtxMenu(e, menu.items, menu.onClick);
+                    }}
+                  >
                     <span className="recent-dot" style={{ background: p.color ?? p.stage_color ?? '#94a3b8' }} />
                     <div className="recent-main">
                       <div className="recent-name">
@@ -177,7 +192,8 @@ export default function DashboardPage() {
                     </div>
                     <Tag color={DEAL_STATUS[p.deal_status].color}>{DEAL_STATUS[p.deal_status].label}</Tag>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </Card>
@@ -218,6 +234,8 @@ export default function DashboardPage() {
           </Card>
         </Col>
       </Row>
+
+      <ContextMenu state={ctxState} onClose={hideCtxMenu} />
     </div>
   );
 }
