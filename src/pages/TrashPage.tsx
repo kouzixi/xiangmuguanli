@@ -77,7 +77,8 @@ export default function TrashPage() {
       title: `彻底删除 ${list.length} 条记录？`,
       icon: <WarningOutlined style={{ color: '#dc2626' }} />,
       content:
-        '彻底删除后无法再恢复（资料文件本身的电脑文件不会被删除，只删除软件里的记录）。建议先确认这些记录确实不再需要。',
+        '彻底删除后无法再恢复（资料文件本身的电脑文件不会被删除，只删除软件里的记录）。' +
+        '如果删除的是项目，它下面的主题、资料、待办等记录会一并清理。建议先确认这些记录确实不再需要。',
       okText: '彻底删除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -94,7 +95,9 @@ export default function TrashPage() {
     modal.confirm({
       title: `清空回收站（${total} 条）？`,
       icon: <WarningOutlined style={{ color: '#dc2626' }} />,
-      content: '清空后所有已删除记录都无法再恢复。资料文件本身的电脑文件不会被删除。',
+      content:
+        '清空后所有已删除记录都无法再恢复。资料文件本身的电脑文件不会被删除；' +
+        '被删除的项目会连同其下已隐藏的主题、资料、待办一并清理。',
       okText: '清空回收站',
       okButtonProps: { danger: true },
       cancelText: '取消',

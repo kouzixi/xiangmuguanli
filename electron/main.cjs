@@ -4,6 +4,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron')
 const { autoUpdater } = require('electron-updater');
 const path = require('node:path');
 const fs = require('node:fs');
+const os = require('node:os');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const nearby = require('./nearby.cjs');
@@ -13,10 +14,14 @@ let mainWindow = null;
 let updateState = { state: 'idle', message: '' };
 
 // 冒烟测试可用单独的 userData 目录，避免污染真实用户数据
-if (process.env.SMOKE_USERDATA) {
+if (process.env.SMOKE_TEST === '1') {
   try {
-    fs.mkdirSync(process.env.SMOKE_USERDATA, { recursive: true });
-    app.setPath('userData', process.env.SMOKE_USERDATA);
+    // 强制隔离：即使没有指定 SMOKE_USERDATA，也绝不允许跑在真实用户数据上
+    const dir =
+      process.env.SMOKE_USERDATA ||
+      path.join(os.tmpdir(), 'xjjt-smoke-' + process.pid + '-' + Date.now());
+    fs.mkdirSync(dir, { recursive: true });
+    app.setPath('userData', dir);
   } catch (e) {
     console.error('[main] set smoke userData failed', e);
   }

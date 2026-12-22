@@ -229,10 +229,64 @@ export function restoreTrashMany(items: Array<{ kind: string; id: string }>): nu
 
 // ---------------- 彻底删除 ----------------
 
+/** 彻底删除项目时，它下面“存活”的主题/资料/待办等一并清理（否则会触发外键约束，且它们已随项目不可见） */
+const PROJECT_LIVE_CHILDREN: Array<{ table: string; col: string }> = [
+  { table: 'review_participants', col: 'review_id' },
+  { table: 'delivery_items', col: 'delivery_id' },
+  { table: 'version_members', col: 'group_id' },
+  { table: 'canvas_collapsed', col: 'project_id' },
+  { table: 'canvas_colors', col: 'project_id' },
+  { table: 'canvas_notes', col: 'project_id' },
+  { table: 'canvas_positions', col: 'project_id' },
+  { table: 'project_members', col: 'project_id' },
+  { table: 'project_contacts', col: 'project_id' },
+  { table: 'project_library', col: 'project_id' },
+  { table: 'web_links', col: 'project_id' },
+  { table: 'file_refs', col: 'project_id' },
+  { table: 'todos', col: 'project_id' },
+  { table: 'deliveries', col: 'project_id' },
+  { table: 'project_reviews', col: 'project_id' },
+  { table: 'version_groups', col: 'project_id' },
+  { table: 'topics', col: 'project_id' },
+];
+
+/** 彻底删除一个项目（含其全部子记录） */
+function purgeProject(id: string): void {
+  // 先删子表里的行（review_participants / delivery_items / version_members 需要先解引用父表）
+  const reviews = all<{ id: string }>('SELECT id FROM project_reviews WHERE project_id = ?', [id]);
+  for (const r of reviews) run('DELETE FROM review_participants WHERE review_id = ?', [r.id]);
+  const dels = all<{ id: string }>('SELECT id FROM deliveries WHERE project_id = ?', [id]);
+  for (const d of dels) run('DELETE FROM delivery_items WHERE delivery_id = ?', [d.id]);
+  const vgs = all<{ id: string }>('SELECT id FROM version_groups WHERE project_id = ?', [id]);
+  for (const v of vgs) run('DELETE FROM version_members WHERE group_id = ?', [v.id]);
+  run('DELETE FROM file_texts WHERE ref_id IN (SELECT id FROM file_refs WHERE project_id = ?)', [id]);
+  run('DELETE FROM canvas_collapsed WHERE project_id = ?', [id]);
+  run('DELETE FROM canvas_colors WHERE project_id = ?', [id]);
+  run('DELETE FROM canvas_notes WHERE project_id = ?', [id]);
+  run('DELETE FROM canvas_positions WHERE project_id = ?', [id]);
+  run('DELETE FROM project_members WHERE project_id = ?', [id]);
+  run('DELETE FROM project_contacts WHERE project_id = ?', [id]);
+  run('DELETE FROM project_library WHERE project_id = ?', [id]);
+  run('DELETE FROM web_links WHERE project_id = ?', [id]);
+  run('DELETE FROM file_refs WHERE project_id = ?', [id]);
+  run('DELETE FROM todos WHERE project_id = ?', [id]);
+  run('DELETE FROM deliveries WHERE project_id = ?', [id]);
+  run('DELETE FROM project_reviews WHERE project_id = ?', [id]);
+  run('DELETE FROM version_groups WHERE project_id = ?', [id]);
+  run('DELETE FROM topics WHERE project_id = ?', [id]);
+  // 子项目先删
+  run('DELETE FROM projects WHERE parent_id = ?', [id]);
+  run('DELETE FROM projects WHERE id = ?', [id]);
+}
+
 /** 彻底删除一条记录及其仍处于软删除状态的子记录（不可恢复，调用前必须二次确认） */
 export function purgeTrashItem(kind: string, id: string): void {
   const def = DEF_MAP.get(kind as TrashKind);
   if (!def) return;
+  if (def.kind === 'projects') {
+    purgeProject(id);
+    return;
+  }
   for (const k of CHILDREN[def.kind] || []) {
     // 子项目：先递归彻底删除它的子树
     if (k.table === def.kind) {
@@ -249,28 +303,32 @@ export function purgeTrashItem(kind: string, id: string): void {
 /** 清空整个回收站（只删软删除记录）；先子后父，避免外键/孤儿问题 */
 export function emptyTrash(): number {
   let total = 0;
-  const soft = (table: string) => `deleted_at IS NOT NULL`;
-  // 1) 不在回收站列表里的纯子表
+  const soft = 'deleted_at IS NOT NULL';
+  // 1) 纯子表
   for (const t of ['delivery_items', 'review_participants', 'version_members', 'project_members', 'project_contacts', 'canvas_colors', 'canvas_notes', 'canvas_positions', 'canvas_collapsed']) {
-    total += count(`SELECT COUNT(*) AS c FROM ${t} WHERE ${soft(t)}`);
-    run(`DELETE FROM ${t} WHERE ${soft(t)}`);
+    total += count(`SELECT COUNT(*) AS c FROM ${t} WHERE ${soft}`);
+    run(`DELETE FROM ${t} WHERE ${soft}`);
   }
-  // 2) 列表里的表：子项目先于父项目（按创建时间倒序：子项目一定晚于父项目创建）
-  total += count(`SELECT COUNT(*) AS c FROM file_texts WHERE ref_id IN (SELECT id FROM file_refs WHERE deleted_at IS NOT NULL)`);
-  run('DELETE FROM file_texts WHERE ref_id IN (SELECT id FROM file_refs WHERE deleted_at IS NOT NULL)');
-  total += count(`SELECT COUNT(*) AS c FROM projects WHERE ${soft('projects')} AND parent_id IS NOT NULL`);
-  run(`DELETE FROM projects WHERE ${soft('projects')} AND parent_id IS NOT NULL`);
-  total += count(`SELECT COUNT(*) AS c FROM knowledge_docs WHERE ${soft('knowledge_docs')} AND parent_id IS NOT NULL`);
-  run(`DELETE FROM knowledge_docs WHERE ${soft('knowledge_docs')} AND parent_id IS NOT NULL`);
-  // 3) 其余按列表顺序（项目在最后）
-  for (const def of [...TRASH_DEFS].reverse()) {
-    if (def.kind === 'projects' || def.kind === 'knowledge_docs') {
-      total += count(`SELECT COUNT(*) AS c FROM ${def.kind} WHERE ${soft(def.kind)}`);
-      run(`DELETE FROM ${def.kind} WHERE ${soft(def.kind)}`);
-      continue;
+  // 2) 项目：逐个彻底删除（含其存活子记录），子项目优先
+  const projects = all<{ id: string; parent_id: string | null }>(
+    `SELECT id, parent_id FROM projects WHERE ${soft} ORDER BY (parent_id IS NULL) ASC, created_at ASC`,
+  );
+  for (const p of projects) {
+    total += count(`SELECT COUNT(*) AS c FROM projects WHERE id = ?`, [p.id]);
+    purgeProject(p.id);
+  }
+  // 3) 知识库：子文档先删
+  total += count(`SELECT COUNT(*) AS c FROM knowledge_docs WHERE ${soft}`);
+  run(`DELETE FROM knowledge_docs WHERE ${soft} AND parent_id IS NOT NULL`);
+  run(`DELETE FROM knowledge_docs WHERE ${soft}`);
+  // 4) 其余表
+  for (const def of TRASH_DEFS) {
+    if (def.kind === 'projects' || def.kind === 'knowledge_docs') continue;
+    total += count(`SELECT COUNT(*) AS c FROM ${def.kind} WHERE ${soft}`);
+    if (def.kind === 'file_refs') {
+      run('DELETE FROM file_texts WHERE ref_id IN (SELECT id FROM file_refs WHERE deleted_at IS NOT NULL)');
     }
-    total += count(`SELECT COUNT(*) AS c FROM ${def.kind} WHERE ${soft(def.kind)}`);
-    run(`DELETE FROM ${def.kind} WHERE ${soft(def.kind)}`);
+    run(`DELETE FROM ${def.kind} WHERE ${soft}`);
   }
   return total;
 }
