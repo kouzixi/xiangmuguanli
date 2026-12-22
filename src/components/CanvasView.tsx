@@ -1173,9 +1173,12 @@ export default function CanvasView({
   };
 
   const confirmDeleteRef = (r: FileRef) => {
+    const isDir = !!r.is_dir;
     modal.confirm({
-      title: '移除文件引用',
-      content: '只是从画布上移除这条引用，电脑上的文件不会被删除。可在「回收站」恢复。',
+      title: isDir ? '移除文件夹引用' : '移除文件引用',
+      content: isDir
+        ? '只是从画布上移除这条文件夹引用，电脑上的文件夹不会被删除。可在「回收站」恢复。'
+        : '只是从画布上移除这条引用，电脑上的文件不会被删除。可在「回收站」恢复。',
       okText: '移除',
       okButtonProps: { danger: true },
       cancelText: '取消',
@@ -1311,6 +1314,24 @@ export default function CanvasView({
     ];
   };
 
+  /** 某个「类型分组」节点下的全部文件引用（与 addRefChildren 的分组规则保持一致） */
+  const groupRefs = (d: CanvasNodeData): FileRef[] => {
+    const catKey = d.catKey;
+    if (!catKey || !d.parentKey) return [];
+    if (d.parentKey === 'inbox') {
+      const topicIds = new Set(data.topics.map((t) => t.id));
+      return data.refs.filter(
+        (r) => (!r.topic_id || !topicIds.has(r.topic_id)) && fileCategory(r.name).key === catKey,
+      );
+    }
+    if (d.parentKey.startsWith('topic:')) {
+      const tid = d.parentKey.slice('topic:'.length);
+      return data.refs.filter((r) => r.topic_id === tid && fileCategory(r.name).key === catKey);
+    }
+    // shared:* 等只读节点不给编辑
+    return [];
+  };
+
   const buildNodeMenuItems = (d: CanvasNodeData): CtxMenuItems => {
     const items: CtxMenuItems = [{ key: 'focus', label: '聚焦此节点', icon: <AimOutlined /> }];
 
@@ -1347,7 +1368,7 @@ export default function CanvasView({
       if (!ref) return items;
       items.push(
         { type: 'divider' },
-        { key: 'openFile', label: '打开文件', icon: <RightOutlined /> },
+        { key: 'openFile', label: ref.is_dir ? '打开文件夹' : '打开文件', icon: <RightOutlined /> },
         {
           key: 'note',
           label: data.meta.notes[d.nodeKey] ? '查看/编辑备注' : '添加备注',
@@ -1362,13 +1383,13 @@ export default function CanvasView({
       }
       items.push(
         { key: 'addTo', label: '添加到主题', icon: <ApartmentOutlined />, children: topicPickItems('addTo:') },
-        { key: 'fileTodo', label: '按待办', icon: <CheckSquareOutlined /> },
+        ...(ref.is_dir ? [] : [{ key: 'fileTodo', label: '按待办', icon: <CheckSquareOutlined /> }]),
         { key: 'viewTodos', label: '查看待办', icon: <OrderedListOutlined /> },
         { type: 'divider' },
         { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> },
         { key: 'copyPath', label: '复制路径', icon: <CopyOutlined /> },
         { type: 'divider' },
-        { key: 'delete', label: '删除文件', danger: true, icon: <DeleteOutlined /> },
+        { key: 'delete', label: ref.is_dir ? '删除文件夹' : '删除文件', danger: true, icon: <DeleteOutlined /> },
       );
       return items;
     }
@@ -1387,6 +1408,17 @@ export default function CanvasView({
         { type: 'divider' },
         { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> },
       );
+      // 只读的公共分组（shared:*）不提供编辑操作
+      if (d.parentKey && !d.parentKey.startsWith('shared:')) {
+        const refsInGroup = groupRefs(d);
+        if (refsInGroup.length > 0) {
+          items.push({ type: 'divider' });
+          if (d.parentKey.startsWith('topic:')) {
+            items.push({ key: 'unlinkGroup', label: '取消关联', icon: <DisconnectOutlined /> });
+          }
+          items.push({ key: 'deleteGroup', label: '删除这组文件', danger: true, icon: <DeleteOutlined /> });
+        }
+      }
       return items;
     }
 
@@ -1517,6 +1549,32 @@ export default function CanvasView({
     }
     if (key === 'viewTodos') {
       navigate('/todos');
+      return;
+    }
+    if (key === 'unlinkGroup' || key === 'deleteGroup') {
+      if (d.kind !== 'group' || !d.parentKey || d.parentKey.startsWith('shared:')) return;
+      const refsInGroup = groupRefs(d);
+      if (!refsInGroup.length) return;
+      const n = refsInGroup.length;
+      if (key === 'unlinkGroup') {
+        for (const r of refsInGroup) updateFileRef(r.id, { topic_id: null });
+        bump();
+        message.success(`已取消关联 ${n} 个文件，可在收集箱中看到`);
+        return;
+      }
+      modal.confirm({
+        title: '删除这组文件',
+        content: `将移除该组（${d.label}）下的 ${n} 个文件引用，电脑上的文件不会被删除。删除后可在回收站恢复。`,
+        okText: '删除',
+        okButtonProps: { danger: true },
+        cancelText: '取消',
+        onOk: () => {
+          for (const r of refsInGroup) deleteFileRef(r.id);
+          setSelectedKey(null);
+          bump();
+          message.success(`已删除 ${n} 个文件引用`);
+        },
+      });
       return;
     }
     if (key === 'toggleGroup') {
