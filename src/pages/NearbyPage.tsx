@@ -26,6 +26,7 @@ import {
 } from '../db/repo';
 import type { NearbyPeer, NearbyState, NearbyTransfer, NearbyTransferHistory } from '../types';
 import { formatBytes, formatDateTime } from '../utils';
+import { NEARBY_DEFAULT_UDP_PORT, NEARBY_DEFAULT_HTTP_PORT } from '../utils/network';
 
 function speedText(v: number): string {
   if (!v || v <= 0) return '';
@@ -708,7 +709,7 @@ export default function NearbyPage() {
               <div className="nb-manual-row">
                 <Input
                   size="small"
-                  placeholder="对方 IP，例如 192.168.1.20"
+                  placeholder="对方 IP（对方软件「附近同事」本机卡片上显示）"
                   value={manualIp}
                   onChange={(e) => setManualIp(e.target.value)}
                   onPressEnter={() => void manualConnect()}
@@ -752,8 +753,8 @@ export default function NearbyPage() {
                   size="small"
                   min={1024}
                   max={65535}
-                  value={settings?.udpPort ?? 47810}
-                  onChange={(v) => void updateSettings({ udpPort: v ?? 47810 })}
+                  value={settings?.udpPort ?? NEARBY_DEFAULT_UDP_PORT}
+                  onChange={(v) => void updateSettings({ udpPort: v ?? NEARBY_DEFAULT_UDP_PORT })}
                   style={{ width: 120 }}
                 />
               </div>
@@ -763,13 +764,13 @@ export default function NearbyPage() {
                   size="small"
                   min={1024}
                   max={65535}
-                  value={settings?.httpPort ?? 47811}
-                  onChange={(v) => void updateSettings({ httpPort: v ?? 47811 })}
+                  value={settings?.httpPort ?? NEARBY_DEFAULT_HTTP_PORT}
+                  onChange={(v) => void updateSettings({ httpPort: v ?? NEARBY_DEFAULT_HTTP_PORT })}
                   style={{ width: 120 }}
                 />
               </div>
               <div className="nb-setting-hint">
-                固定 HTTP 端口后，对方「按地址连接」只需填 IP 和这个端口（默认 47811），重启后依然有效；若被占用会自动改用随机端口。
+                固定 HTTP 端口后，对方「按地址连接」只需填 IP 和这个端口（默认 {NEARBY_DEFAULT_HTTP_PORT}），重启后依然有效；若被占用会自动改用随机端口。
               </div>
               <div className="nb-setting-hint">
                 修改 UDP 端口后需重启软件生效（双方需一致或使用「按地址连接」）。

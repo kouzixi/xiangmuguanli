@@ -160,6 +160,7 @@ export interface SyncServerState {
   urls: string[];
   storageRoot: string;
   storageReady: boolean;
+  updatesDir: string;
 }
 
 export interface NearbyEvent {

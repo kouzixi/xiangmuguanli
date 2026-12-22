@@ -696,7 +696,7 @@ function registerIpc() {
       return updateState;
     }
     try {
-      // opts.lanUrl：从局域网同步服务端检查更新（D:\xiangmuguanli\updates 下的 latest.yml）
+      // opts.lanUrl：从局域网同步服务端检查更新（服务端共享存储目录下 updates/latest.yml）
       if (opts && opts.lanUrl) {
         let base = String(opts.lanUrl).trim().replace(/\/+$/, '');
         if (!base) throw new Error('同步服务器地址为空');

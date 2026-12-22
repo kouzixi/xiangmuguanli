@@ -34,20 +34,14 @@ function nowIso() {
 }
 
 function defaultSettings() {
-  let autoStorage = '';
-  let autoDataDir = path.join(app.getPath('userData'), 'sync-server');
-  try {
-    if (fs.existsSync('D:\\xiangmuguanli')) autoStorage = 'D:\\xiangmuguanli';
-    if (fs.existsSync('D:\\xiangmuguanli\\sync-data')) autoDataDir = 'D:\\xiangmuguanli\\sync-data';
-  } catch {
-    /* ignore */
-  }
+  // 不硬编码任何机器相关的路径：共享存储目录默认放在软件数据目录下，用户可在界面改成任意盘 / 共享目录
+  const base = app.getPath('userData');
   return {
     enabled: false,
     port: DEFAULT_PORT,
     token: crypto.randomBytes(16).toString('hex'),
-    dataDir: autoDataDir,
-    storageRoot: autoStorage,
+    dataDir: path.join(base, 'sync-server'),
+    storageRoot: path.join(base, 'shared'),
   };
 }
 
@@ -64,7 +58,7 @@ function loadSettings() {
   if (!settings.token) settings.token = def.token;
   settings.port = Math.max(1024, Math.min(65535, Number(settings.port) || DEFAULT_PORT));
   if (!settings.dataDir) settings.dataDir = def.dataDir;
-  if (settings.storageRoot === undefined) settings.storageRoot = def.storageRoot;
+  if (typeof settings.storageRoot !== 'string' || !settings.storageRoot.trim()) settings.storageRoot = def.storageRoot;
   saveSettings();
 }
 
@@ -223,6 +217,7 @@ function getServerState() {
     urls: ips.map((ip) => `http://${ip}:${port}`),
     storageRoot: settings.storageRoot || '',
     storageReady: !!(settings.storageRoot && fs.existsSync(settings.storageRoot)),
+    updatesDir: settings.storageRoot ? path.join(settings.storageRoot, 'updates') : '',
   };
 }
 
@@ -294,7 +289,7 @@ async function handleRequest(req, res) {
       });
       res.end(data);
     } catch {
-      sendJson(res, 404, { ok: false, error: '服务器还没有放置更新文件（D:\\xiangmuguanli\\updates\\latest.yml）' });
+      sendJson(res, 404, { ok: false, error: '服务器共享存储目录下还没有 updates/latest.yml（请在服务端「软件更新」处查看放置位置）' });
     }
     return;
   }
@@ -447,7 +442,7 @@ async function handleRequest(req, res) {
   if (pathname.startsWith('/api/files/')) {
     const root = storageRoot();
     if (!root) {
-      sendJson(res, 400, { ok: false, error: '服务端未设置共享目录（如 D:\\xiangmuguanli）' });
+      sendJson(res, 400, { ok: false, error: '服务端未设置共享存储目录' });
       return;
     }
     ensureDir(root);
@@ -1167,6 +1162,12 @@ function setupSync(opts = {}) {
     let needRestart = false;
     if (typeof patch.enabled === 'boolean') {
       settings.enabled = patch.enabled;
+      if (patch.enabled && settings.storageRoot) {
+        ensureDir(settings.storageRoot);
+        ensureDir(path.join(settings.storageRoot, 'materials'));
+        ensureDir(path.join(settings.storageRoot, 'library'));
+        ensureDir(path.join(settings.storageRoot, 'updates'));
+      }
     }
     if (patch.port !== undefined) {
       const next = Math.max(1024, Math.min(65535, Number(patch.port) || DEFAULT_PORT));
@@ -1192,6 +1193,7 @@ function setupSync(opts = {}) {
           ensureDir(next);
           ensureDir(path.join(next, 'materials'));
           ensureDir(path.join(next, 'library'));
+          ensureDir(path.join(next, 'updates'));
         }
       }
     }
@@ -1218,13 +1220,14 @@ function setupSync(opts = {}) {
   });
 
   ipcMain.handle('sync:pick-storage-root', async () => {
-    const r = await dialog.showOpenDialog({ title: '选择共享根目录（例如 D:\\xiangmuguanli）', properties: ['openDirectory', 'createDirectory'] });
+    const r = await dialog.showOpenDialog({ title: '选择共享存储目录（任意硬盘 / 共享盘上的文件夹）', properties: ['openDirectory', 'createDirectory'] });
     if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
     const next = r.filePaths[0];
     settings.storageRoot = next;
     ensureDir(next);
     ensureDir(path.join(next, 'materials'));
     ensureDir(path.join(next, 'library'));
+    ensureDir(path.join(next, 'updates'));
     saveSettings();
     return { ok: true, path: next, state: getServerState() };
   });
@@ -1240,6 +1243,16 @@ function setupSync(opts = {}) {
   ipcMain.handle('sync:upload-file', async (_e, task) => uploadLocalFile(task || {}));
   ipcMain.handle('sync:download-file', async (_e, task) => downloadCachedFile(task || {}));
 
+  if (settings.storageRoot) {
+    try {
+      ensureDir(settings.storageRoot);
+      ensureDir(path.join(settings.storageRoot, 'materials'));
+      ensureDir(path.join(settings.storageRoot, 'library'));
+      ensureDir(path.join(settings.storageRoot, 'updates'));
+    } catch {
+      /* ignore */
+    }
+  }
   if (settings.enabled) {
     try {
       startServer();

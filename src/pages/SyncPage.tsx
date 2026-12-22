@@ -32,6 +32,7 @@ import { getSyncStatus, setSyncConfig, syncNow, testSyncConnection } from '../db
 import { countPendingUploads, enqueuePendingUploads, getFileProgressList, subscribeFileProgress, type FileProgress } from '../db/fileSync';
 import type { OutboxRow } from '../types';
 import { formatBytes, formatDateTime } from '../utils';
+import { SYNC_DEFAULT_PORT } from '../utils/network';
 
 const TBL_LABEL: Record<string, string> = {
   stages: '阶段',
@@ -70,7 +71,7 @@ export default function SyncPage() {
   const [update, setUpdate] = useState<UpdateStatus>({ state: 'idle', message: '' });
   const [checking, setChecking] = useState(false);
   const [srv, setSrv] = useState<SyncServerState | null>(null);
-  const [portDraft, setPortDraft] = useState<number>(8787);
+  const [portDraft, setPortDraft] = useState<number>(SYNC_DEFAULT_PORT);
   const [storageDraft, setStorageDraft] = useState('');
   const [shareUnc, setShareUnc] = useState(() => getSyncStatus().shareUnc);
   const [progressList, setProgressList] = useState<FileProgress[]>(() => getFileProgressList());
@@ -99,7 +100,7 @@ export default function SyncPage() {
     try {
       const s = await desktop.syncServerState();
       setSrv(s);
-      setPortDraft(s.configuredPort || 8787);
+      setPortDraft(s.configuredPort || SYNC_DEFAULT_PORT);
       setStorageDraft(s.storageRoot || '');
     } catch {
       /* ignore */
@@ -375,7 +376,7 @@ export default function SyncPage() {
               <Input
                 value={serverUrl}
                 onChange={(e) => setServerUrl(e.target.value)}
-                placeholder="例如 http://192.168.1.100:8787"
+                placeholder="粘贴服务端页面「服务地址」里的地址，例如 http://<服务器IP>:<端口>"
               />
             </div>
             <div className="cv-field" style={{ marginTop: 8 }}>
@@ -403,7 +404,7 @@ export default function SyncPage() {
               <Input
                 value={shareUnc}
                 onChange={(e) => setShareUnc(e.target.value)}
-                placeholder="例如 \\\\192.168.1.100\\xiangmuguanli"
+                placeholder="\\\\服务器IP\\共享文件夹名（服务端共享存储目录的网络路径，可留空）"
               />
             </div>
             <Space wrap style={{ marginTop: 10 }}>
@@ -510,13 +511,13 @@ export default function SyncPage() {
                     min={1024}
                     max={65535}
                     value={portDraft}
-                    onChange={(v) => setPortDraft(Number(v) || 8787)}
+                    onChange={(v) => setPortDraft(Number(v) || SYNC_DEFAULT_PORT)}
                     style={{ width: 100 }}
                   />
                   <Button size="small" onClick={() => void updateServer({ port: portDraft })}>
                     保存端口
                   </Button>
-                  <span className="cv-muted" style={{ fontSize: 12 }}>默认 8787</span>
+                  <span className="cv-muted" style={{ fontSize: 12 }}>默认 {SYNC_DEFAULT_PORT}（可改）</span>
                 </Space>
               </Descriptions.Item>
               <Descriptions.Item label="数据目录">
@@ -536,7 +537,7 @@ export default function SyncPage() {
                     style={{ width: 210 }}
                     value={storageDraft}
                     onChange={(e) => setStorageDraft(e.target.value)}
-                    placeholder="例如 D:\\xiangmuguanli"
+                    placeholder="选择一个文件夹作为共享存储目录（可放任意硬盘 / 共享盘）"
                   />
                   <Button size="small" onClick={() => void updateServer({ storageRoot: storageDraft })}>
                     保存
@@ -544,8 +545,16 @@ export default function SyncPage() {
                   <Button size="small" onClick={() => void pickStorageRoot()}>
                     选择
                   </Button>
-                  {srv?.storageReady ? <Tag color="green">就绪</Tag> : <Tag color="orange">未设置</Tag>}
+                  {srv?.storageReady ? <Tag color="green">就绪</Tag> : <Tag color="orange">目录不存在</Tag>}
                 </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="升级包目录">
+                <Typography.Text code style={{ fontSize: 12 }} copyable={{ text: srv?.updatesDir ?? '' }} ellipsis={{ tooltip: srv?.updatesDir }}>
+                  {srv?.updatesDir || '开启服务端后自动创建'}
+                </Typography.Text>
+                <div className="cv-muted" style={{ fontSize: 11, marginTop: 2 }}>
+                  把新版本的安装包、.blockmap、latest.yml 放到这里，其他电脑「检查更新」即可自动升级
+                </div>
               </Descriptions.Item>
               <Descriptions.Item label="变更记录">
                 {srv ? `${srv.changeCount} 条 · 最新 seq ${srv.seq}` : '—'}
@@ -579,7 +588,7 @@ export default function SyncPage() {
             <div className="cv-muted" style={{ fontSize: 12, marginBottom: 8 }}>
               项目资料和资料库附件的实体文件会通过独立通道上传到服务端共享目录（materials / library）：
               流式分块（8MB）、断点续传、SHA-256 校验、相同内容去重；其他电脑打开时按「本机原路径 → 共享 UNC 路径 → 从服务器下载缓存」三级解析。
-              当前服务端共享目录：{srv?.storageRoot ? <Typography.Text code>{srv.storageRoot}</Typography.Text> : <span style={{ color: '#d97706' }}>未设置（在右侧服务端卡片里填写 D:\\xiangmuguanli）</span>}
+              当前服务端共享目录：{srv?.storageRoot ? <Typography.Text code>{srv.storageRoot}</Typography.Text> : <span style={{ color: '#d97706' }}>未设置（在右侧服务端卡片里选择共享存储目录）</span>}
             </div>
             {progressList.filter((p) => p.phase !== 'done' && p.phase !== 'exists').length > 0 ? (
               <div className="nb-active-list">
@@ -638,11 +647,11 @@ export default function SyncPage() {
             }
           >
             <Descriptions column={{ xs: 1, md: 2 }} size="small" colon={false} labelStyle={{ width: 110 }}>
-              <Descriptions.Item label="当前版本">v{info?.version ?? '2.6.0'}</Descriptions.Item>
+              <Descriptions.Item label="当前版本">v{info?.version ?? '2.6.1'}</Descriptions.Item>
               <Descriptions.Item label="更新状态">{update.message || '尚未检查'}</Descriptions.Item>
             </Descriptions>
             <div className="cv-muted" style={{ fontSize: 12 }}>
-              配了同步服务器时会优先从局域网服务器更新：把新版本的 <code>XJJT-Setup-版本.exe</code>、<code>.blockmap</code>、<code>latest.yml</code> 放到服务器 <code>D:\\xiangmuguanli\\updates\\</code> 目录即可；
+              配了同步服务器时会优先从局域网服务器更新：把新版本的 <code>XJJT-Setup-版本.exe</code>、<code>.blockmap</code>、<code>latest.yml</code> 放到服务器共享存储目录下的 <code>updates\\</code> 文件夹即可（服务端页面上会显示完整路径）；
               各电脑点「检查更新」自动下载，完成后点「重启安装」自动覆盖升级（不需要先卸载旧版本，用户数据在 %APPDATA% 不会丢）。未配服务器时走 GitHub Releases。
             </div>
           </Card>
@@ -699,7 +708,7 @@ export default function SyncPage() {
               <Descriptions.Item label="运行模式">
                 {isElectron ? `桌面版（Electron ${info?.electron ?? ''}）` : '浏览器预览（localStorage 持久化）'}
               </Descriptions.Item>
-              <Descriptions.Item label="应用版本">v{info?.version ?? '2.6.0'}</Descriptions.Item>
+              <Descriptions.Item label="应用版本">v{info?.version ?? '2.6.1'}</Descriptions.Item>
               <Descriptions.Item label="数据目录" span={2}>
                 <Typography.Text code copyable={{ text: info?.dataDir ?? '' }} style={{ fontSize: 12 }}>
                   {info?.dataDir ?? '—'}
