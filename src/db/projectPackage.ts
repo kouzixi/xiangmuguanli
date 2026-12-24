@@ -686,6 +686,42 @@ export function detectSampleData(excludeProjectIds: string[] = []): SampleDetect
   return { projects, libraryItems, contacts, organizations, people, total, hasAny: total > 0 };
 }
 
+/**
+ * 清理本机示例数据（软删除：进回收站）：示例项目 / 示例资料 / 示例联系人 / 示例单位 / 示例人员。
+ * 导入项目包时的「清理示例」与首次连接同步服务器时的提示共用这套逻辑。
+ */
+export function cleanupSampleData(excludeProjectIds: string[] = []): CleanedSamplesInfo {
+  const cleaned = emptyCleaned();
+  const exclude = new Set<string>(excludeProjectIds);
+  for (const p of sampleProjectCandidates(exclude)) {
+    deleteProject(p.id);
+    cleaned.projects.push(p);
+  }
+  for (const it of sampleLibraryItemCandidates()) {
+    deleteLibraryItem(it.id);
+    cleaned.library_items.push({ id: it.id, title: it.title });
+  }
+  for (const c of sampleContactCandidates()) {
+    deleteContact(c.id);
+    cleaned.contacts.push({ id: c.id, name: c.name });
+  }
+  for (const o of sampleOrganizationCandidates()) {
+    deleteOrganization(o.id);
+    cleaned.organizations.push({ id: o.id, name: o.name });
+  }
+  for (const pe of samplePeopleCandidates()) {
+    deletePerson(pe.id);
+    cleaned.people.push({ id: pe.id, name: pe.name });
+  }
+  cleaned.total =
+    cleaned.projects.length +
+    cleaned.library_items.length +
+    cleaned.contacts.length +
+    cleaned.organizations.length +
+    cleaned.people.length;
+  return cleaned;
+}
+
 // ============================================================
 // 导入：写入数据库
 // ============================================================
@@ -1198,35 +1234,9 @@ export async function importProjectPackage(
 
   // 6) 清理本机示例项目 / 示例资料
   if (cleanupSamples) {
-    const cleaned = stats.cleanedSamples;
     const exclude = new Set<string>(insertedProjectIds);
     if (newProjectId) exclude.add(newProjectId);
-    for (const p of sampleProjectCandidates(exclude)) {
-      deleteProject(p.id);
-      cleaned.projects.push(p);
-    }
-    for (const it of sampleLibraryItemCandidates()) {
-      deleteLibraryItem(it.id);
-      cleaned.library_items.push({ id: it.id, title: it.title });
-    }
-    for (const c of sampleContactCandidates()) {
-      deleteContact(c.id);
-      cleaned.contacts.push({ id: c.id, name: c.name });
-    }
-    for (const o of sampleOrganizationCandidates()) {
-      deleteOrganization(o.id);
-      cleaned.organizations.push({ id: o.id, name: o.name });
-    }
-    for (const pe of samplePeopleCandidates()) {
-      deletePerson(pe.id);
-      cleaned.people.push({ id: pe.id, name: pe.name });
-    }
-    cleaned.total =
-      cleaned.projects.length +
-      cleaned.library_items.length +
-      cleaned.contacts.length +
-      cleaned.organizations.length +
-      cleaned.people.length;
+    stats.cleanedSamples = cleanupSampleData([...exclude]);
   }
 
   return {

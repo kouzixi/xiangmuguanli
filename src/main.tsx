@@ -17,6 +17,7 @@ import { desktop as desktopApi } from './desktop';
   repo: repoApi,
   fileIndex: fileIndexApi,
   sync: syncApi,
+  syncEngine: syncApi,
   fileSync: fileSyncApi,
   trash: trashApi,
   projectPackage: projectPackageApi,

@@ -760,6 +760,7 @@ function registerIpc() {
   ipcMain.handle('app:info', () => ({
     version: app.getVersion(),
     name: app.getName(),
+    deviceName: os.hostname(),
     electron: process.versions.electron,
     chrome: process.versions.chrome,
     node: process.versions.node,
@@ -1299,6 +1300,12 @@ function createWindow() {
             }
             await wait(s.wait || 700);
           }
+        }
+        // 冒烟：SMOKE_HOLD_MS > 0 时保持进程存活（用于双进程回环同步测试：A 当服务端不退出）
+        const hold = Number(process.env.SMOKE_HOLD_MS || 0);
+        if (hold > 0) {
+          out('[smoke:hold]', String(hold));
+          await wait(hold);
         }
         app.quit();
       }, Number(process.env.SMOKE_DELAY || 4000));

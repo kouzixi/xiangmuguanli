@@ -10,6 +10,7 @@ function emptySyncServerState(): SyncServerState {
     port: 0,
     configuredPort: 0,
     token: '',
+    connectCode: '',
     dataDir: '',
     dataFile: '',
     changeCount: 0,
@@ -54,6 +55,7 @@ const webFallback: DesktopBridge = {
     return {
       version: '2.8.1',
       name: '厦金大桥测控中心项目管理',
+      deviceName: '',
       electron: '',
       chrome: navigator.userAgent,
       node: '',

@@ -13,6 +13,7 @@ export interface PickedFile {
 export interface AppInfo {
   version: string;
   name: string;
+  deviceName?: string;
   electron: string;
   chrome: string;
   node: string;
@@ -193,6 +194,7 @@ export interface DesktopBridge {
     path?: string;
     token?: string;
     body?: unknown;
+    headers?: Record<string, string>;
     timeoutMs?: number;
   }): Promise<{ ok: boolean; status?: number; data?: unknown; error?: string }>;
   syncUploadFile(task: {
@@ -241,6 +243,7 @@ export interface SyncServerState {
   port: number;
   configuredPort: number;
   token: string;
+  connectCode: string;
   dataDir: string;
   dataFile: string;
   changeCount: number;

@@ -33,6 +33,17 @@ function nowIso() {
   return new Date().toISOString();
 }
 
+/** 解码请求头里的设备名（客户端为兼容非 ASCII 做了 encodeURIComponent） */
+function decodeHeaderText(v) {
+  const s = String(v || '');
+  if (!s) return '';
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 function defaultSettings() {
   // 不硬编码任何机器相关的路径：共享存储目录默认放在软件数据目录下，用户可在界面改成任意盘 / 共享目录
   const base = app.getPath('userData');
@@ -203,12 +214,17 @@ function getIps() {
 function getServerState() {
   const port = actualPort || settings.port;
   const ips = getIps();
+  const ip = ips[0] || '';
+  const token = settings.token || '';
+  // 连接码：同事在「同步队列」页「粘贴连接码」即可一键接入（含地址 / 端口 / 令牌 / 本机名）
+  const connectCode = `xjjt://sync?host=${ip}&port=${port}&token=${token}&name=${encodeURIComponent(os.hostname())}`;
   return {
     enabled: !!settings.enabled,
     running: !!server && !!actualPort,
     port: actualPort || settings.port,
     configuredPort: settings.port,
     token: settings.token,
+    connectCode,
     dataDir: settings.dataDir,
     dataFile: dataFile(),
     changeCount: changes.length,
@@ -368,6 +384,9 @@ async function handleRequest(req, res) {
       return;
     }
     const deviceId = String(body.deviceId || '');
+    // 设备名：优先 body.deviceName，其次请求头 X-Device-Name（客户端会对非 ASCII 做 encodeURIComponent）
+    const headerName = decodeHeaderText(req.headers['x-device-name']);
+    const deviceName = String(body.deviceName || headerName || '').slice(0, 120);
     const lines = [];
     const results = [];
     for (const ch of list) {
@@ -391,6 +410,7 @@ async function handleRequest(req, res) {
         rowId: String(ch.rowId),
         payload,
         deviceId,
+        deviceName,
         createdAt: nowIso(),
       };
       changes.push(rec);
@@ -426,7 +446,15 @@ async function handleRequest(req, res) {
         hasMore = true;
         break;
       }
-      out.push({ seq: c.seq, tbl: c.tbl, rowId: c.rowId, payload: c.payload, deviceId: c.deviceId, createdAt: c.createdAt });
+      out.push({
+        seq: c.seq,
+        tbl: c.tbl,
+        rowId: c.rowId,
+        payload: c.payload,
+        deviceId: c.deviceId,
+        deviceName: c.deviceName || '',
+        createdAt: c.createdAt,
+      });
       nextCursor = c.seq;
     }
     sendJson(res, 200, { ok: true, changes: out, nextCursor, hasMore, seq });
@@ -800,6 +828,13 @@ function proxyRequest(opts) {
       headers['Content-Length'] = payload.length;
     }
     if (opts.token) headers['X-Sync-Token'] = String(opts.token);
+    // 额外请求头（如 X-Device-Name）
+    if (opts.headers && typeof opts.headers === 'object') {
+      for (const [k, v] of Object.entries(opts.headers)) {
+        if (v === undefined || v === null) continue;
+        headers[String(k)] = String(v);
+      }
+    }
     const req = mod.request(
       {
         hostname: urlObj.hostname,

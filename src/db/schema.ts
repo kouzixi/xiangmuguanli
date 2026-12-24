@@ -593,4 +593,20 @@ UPDATE stages SET name='施工实施' WHERE id='stage-05' AND name='施工配合
 `;
 }
 
-export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6(), v7(), v8(), v9()];
+// v10：最近变更（本机记录「谁、何时、改了什么」，只存在本机，不参与云同步）
+function v10(): string {
+  return `
+CREATE TABLE IF NOT EXISTS sync_recent_changes (
+  seq         INTEGER PRIMARY KEY,
+  tbl         TEXT NOT NULL,
+  row_id      TEXT NOT NULL,
+  device_id   TEXT NOT NULL DEFAULT '',
+  device_name TEXT NOT NULL DEFAULT '',
+  changed_at  TEXT NOT NULL,
+  title       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_sync_recent_time ON sync_recent_changes(changed_at);
+`;
+}
+
+export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6(), v7(), v8(), v9(), v10()];

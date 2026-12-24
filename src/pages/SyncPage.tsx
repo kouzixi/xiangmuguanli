@@ -1,6 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { App, Button, Card, Col, Descriptions, Input, InputNumber, Progress, Row, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
+import {
+  App,
+  Button,
+  Card,
+  Col,
+  Descriptions,
+  Input,
+  InputNumber,
+  Modal,
+  Popconfirm,
+  Progress,
+  Row,
+  Space,
+  Switch,
+  Table,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import dayjs from 'dayjs';
 import {
   ApiOutlined,
   CheckCircleOutlined,
@@ -22,16 +41,29 @@ import type { UpdateStatus, SyncServerState } from '../env';
 import { useApp } from '../app-context';
 import {
   clearOutbox,
+  getLocalState,
   listLocalState,
   listOutbox,
   outboxTableStats,
   outboxTotal,
+  setLocalState,
 } from '../db/repo';
 import { exportBackup, importBackup, schemaVersion } from '../db/database';
-import { getSyncStatus, setSyncConfig, syncNow, testSyncConnection } from '../db/syncEngine';
+import { cleanupSampleData, detectSampleData } from '../db/projectPackage';
+import {
+  clearRecentChanges,
+  getSyncStatus,
+  listRecentChanges,
+  parseConnectCode,
+  setSyncConfig,
+  syncNow,
+  SYNC_TABLE_LABEL,
+  testSyncConnection,
+  type RecentChange,
+} from '../db/syncEngine';
 import { countPendingUploads, enqueuePendingUploads, getFileProgressList, subscribeFileProgress, type FileProgress } from '../db/fileSync';
 import type { OutboxRow } from '../types';
-import { formatBytes, formatDateTime } from '../utils';
+import { formatBytes, formatDateTime, nowIso } from '../utils';
 import { SYNC_DEFAULT_PORT } from '../utils/network';
 
 const TBL_LABEL: Record<string, string> = {
@@ -63,6 +95,23 @@ const TBL_LABEL: Record<string, string> = {
   web_links: '网址引用',
 };
 
+/** 相对时间（最近变更列表用）：刚刚 / 3 分钟前 / 2 小时前 / 昨天以前的绝对时间 */
+function relativeTime(iso: string): string {
+  if (!iso) return '—';
+  const t = dayjs(iso);
+  if (!t.isValid()) return iso;
+  const sec = dayjs().diff(t, 'second');
+  if (sec < 0) return formatDateTime(iso);
+  if (sec < 60) return '刚刚';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} 分钟前`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr} 小时前`;
+  const day = Math.floor(hr / 24);
+  if (day < 30) return `${day} 天前`;
+  return formatDateTime(iso);
+}
+
 export default function SyncPage() {
   const { rev, bump, info, isElectron } = useApp();
   const { message, modal } = App.useApp();
@@ -77,6 +126,14 @@ export default function SyncPage() {
   const [progressList, setProgressList] = useState<FileProgress[]>(() => getFileProgressList());
   const [serverBusy, setServerBusy] = useState(false);
   const [syncBusy, setSyncBusy] = useState(false);
+  const [syncTick, setSyncTick] = useState(0);
+  // 服务端连接二维码
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrUrl, setQrUrl] = useState('');
+  // 客户端快速接入（粘贴连接码）
+  const [connectInput, setConnectInput] = useState('');
+  const [quickOpen, setQuickOpen] = useState<boolean>(() => !getSyncStatus().serverUrl);
+  const [connecting, setConnecting] = useState(false);
 
   const status = useMemo(() => getSyncStatus(), [rev]);
   const [serverUrl, setServerUrl] = useState<string>(() => status.serverUrl);
@@ -116,6 +173,33 @@ export default function SyncPage() {
     return off;
   }, []);
 
+  // 服务端连接码 → 二维码（本地生成，不联网）
+  useEffect(() => {
+    let alive = true;
+    const code = srv?.connectCode || '';
+    if (!qrOpen || !code) {
+      setQrUrl('');
+      return;
+    }
+    import('qrcode')
+      .then((mod) =>
+        mod.default.toDataURL(code, {
+          width: 200,
+          margin: 1,
+          color: { dark: '#252525', light: '#ffffff' },
+        }),
+      )
+      .then((dataUrl) => {
+        if (alive) setQrUrl(dataUrl);
+      })
+      .catch(() => {
+        if (alive) setQrUrl('');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [qrOpen, srv?.connectCode]);
+
   const pendingFiles = useMemo(() => countPendingUploads(), [rev]);
 
   useEffect(() => {
@@ -143,6 +227,8 @@ export default function SyncPage() {
   const stats = useMemo(() => outboxTableStats(), [rev]);
   const rows = useMemo(() => listOutbox(80), [rev]);
   const local = useMemo(() => listLocalState(), [rev]);
+
+  const recent = useMemo(() => listRecentChanges(50), [rev, syncTick]);
 
   const lastResult = useMemo(() => {
     try {
@@ -256,6 +342,79 @@ export default function SyncPage() {
   };
 
   // ---------------- 客户端操作 ----------------
+  /** 首次连接成功后提示：以服务器数据为准，清理本机的示例项目 / 示例资料 */
+  const maybeCleanupSamples = async () => {
+    try {
+      if (getLocalState('sync_first_connected')) return;
+      const det = detectSampleData();
+      if (!det.hasAny) {
+        setLocalState('sync_first_connected', nowIso());
+        return;
+      }
+      const segs = [`${det.projects.length} 个示例项目`];
+      if (det.libraryItems.length) segs.push(`${det.libraryItems.length} 条示例资料`);
+      if (det.contacts.length) segs.push(`${det.contacts.length} 个示例联系人`);
+      if (det.organizations.length) segs.push(`${det.organizations.length} 个示例单位`);
+      if (det.people.length) segs.push(`${det.people.length} 个示例人员`);
+      modal.confirm({
+        title: '发现本机还有示例数据',
+        content: `本机存在 ${segs.join(' / ')}。是否清理？清理后它们会进回收站，以服务器上的正式项目为准。`,
+        okText: '清理示例数据',
+        cancelText: '暂不清理',
+        onOk: () => {
+          try {
+            cleanupSampleData();
+            bump();
+            message.success('已清理示例数据');
+          } catch (e) {
+            message.error('清理失败：' + (e instanceof Error ? e.message : String(e)));
+          }
+          setLocalState('sync_first_connected', nowIso());
+        },
+        onCancel: () => {
+          setLocalState('sync_first_connected', nowIso());
+        },
+      });
+    } catch {
+      /* ignore */
+    }
+  };
+
+  /** 粘贴连接码 → 解析 → 写入配置 → 测试连接 */
+  const applyConnectCode = async (raw: string) => {
+    const parsed = parseConnectCode(raw);
+    if (!parsed) {
+      message.error('连接码格式不正确');
+      return;
+    }
+    if (!isElectron) {
+      message.info('浏览器预览模式不支持同步连接测试');
+      return;
+    }
+    const url = `http://${parsed.host}:${parsed.port}`;
+    // 连接码里没带令牌时（如只填了 ip:port），用输入框里已填的令牌
+    const tk = parsed.token || token.trim();
+    setSyncConfig({ serverUrl: url, token: tk });
+    setServerUrl(url);
+    setToken(tk);
+    bump();
+    setConnecting(true);
+    try {
+      message.info('正在连接…');
+      const r = await testSyncConnection(url, tk);
+      if (r.ok) {
+        message.success('已连接到 ' + (parsed.name || parsed.host));
+        await maybeCleanupSamples();
+      } else {
+        message.error(r.error || '连接失败');
+      }
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setConnecting(false);
+    }
+  };
+
   const saveClientConfig = () => {
     setSyncConfig({ serverUrl, token, autoSync, shareUnc });
     bump();
@@ -271,8 +430,10 @@ export default function SyncPage() {
     bump();
     message.info('正在测试连接…');
     const r = await testSyncConnection(serverUrl, ta);
-    if (r.ok) message.success(`连接成功${r.name ? '（' + r.name + '）' : ''}，服务器当前 seq ${r.seq ?? 0}`);
-    else message.error(r.error || '连接失败');
+    if (r.ok) {
+      message.success(`连接成功${r.name ? '（' + r.name + '）' : ''}，服务器当前 seq ${r.seq ?? 0}`);
+      await maybeCleanupSamples();
+    } else message.error(r.error || '连接失败');
   };
 
   const runSync = async (pushOnly = false) => {
@@ -289,6 +450,7 @@ export default function SyncPage() {
     try {
       const r = await syncNow({ pushOnly });
       bump();
+      setSyncTick((t) => t + 1);
       if (r.ok) {
         void enqueuePendingUploads();
         message.success(
@@ -337,6 +499,36 @@ export default function SyncPage() {
     },
   ];
 
+  const recentColumns: ColumnsType<RecentChange> = [
+    {
+      title: '时间',
+      width: 110,
+      render: (_, r) => (
+        <Tooltip title={r.changedAt ? formatDateTime(r.changedAt) : ''}>
+          <span>{relativeTime(r.changedAt)}</span>
+        </Tooltip>
+      ),
+    },
+    {
+      title: '设备',
+      width: 150,
+      render: (_, r) => <span>{r.deviceName || (r.deviceId || '').slice(0, 6) || '—'}</span>,
+    },
+    {
+      title: '类型',
+      width: 110,
+      render: (_, r) => <Tag color="geekblue">{SYNC_TABLE_LABEL[r.tbl] ?? r.tbl}</Tag>,
+    },
+    {
+      title: '内容',
+      render: (_, r) => (
+        <Typography.Text ellipsis={{ tooltip: r.title || '（无标题）' }} style={{ maxWidth: 620 }}>
+          {r.title || '（无标题）'}
+        </Typography.Text>
+      ),
+    },
+  ];
+
   return (
     <div className="page">
       <div className="page-head">
@@ -371,6 +563,51 @@ export default function SyncPage() {
               </span>
             }
           >
+            {/* ---- 快速接入（粘贴连接码） ---- */}
+            <div
+              style={{
+                background: quickOpen ? '#f0f7ff' : '#fafafa',
+                border: quickOpen ? '1px solid #91caff' : '1px solid #f0f0f0',
+                borderRadius: 6,
+                padding: quickOpen ? '10px 12px' : '6px 10px',
+                marginBottom: 10,
+              }}
+            >
+              {quickOpen ? (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                    <b>快速接入</b>
+                    {status.serverUrl ? (
+                      <Button type="link" size="small" onClick={() => setQuickOpen(false)}>
+                        收起
+                      </Button>
+                    ) : null}
+                  </div>
+                  <Input.Search
+                    value={connectInput}
+                    onChange={(e) => setConnectInput(e.target.value)}
+                    onSearch={(v) => void applyConnectCode(v)}
+                    placeholder="粘贴连接码，例如 xjjt://sync?host=192.168.x.x&port=8787&token=…"
+                    enterButton="接入"
+                    loading={connecting}
+                    allowClear
+                  />
+                  <div className="cv-muted" style={{ fontSize: 12, marginTop: 6 }}>
+                    也可以用手机扫描服务端电脑上的二维码，把识别出的文字粘贴到这里
+                  </div>
+                </>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <b>快速接入</b>
+                  <span className="cv-muted" style={{ fontSize: 12 }}>
+                    已配置服务器；可粘贴新连接码覆盖
+                  </span>
+                  <Button size="small" onClick={() => setQuickOpen(true)}>
+                    粘贴连接码
+                  </Button>
+                </div>
+              )}
+            </div>
             <div className="cv-field">
               <label>服务器地址（对方软件的「本机作为同步服务端」里显示）</label>
               <Input
@@ -502,6 +739,16 @@ export default function SyncPage() {
                   <Button size="small" danger onClick={regenerateToken}>
                     重新生成
                   </Button>
+                </Space>
+              </Descriptions.Item>
+              <Descriptions.Item label="同事接入">
+                <Space size={6} wrap>
+                  <Button size="small" onClick={() => setQrOpen(true)} disabled={!srv}>
+                    显示连接二维码
+                  </Button>
+                  <span className="cv-muted" style={{ fontSize: 12 }}>
+                    同事扫码或粘贴连接码即可一键接入
+                  </span>
                 </Space>
               </Descriptions.Item>
               <Descriptions.Item label="监听端口">
@@ -702,6 +949,44 @@ export default function SyncPage() {
           </Card>
         </Col>
 
+        {/* ---------- 最近变更（其它电脑改了什么） ---------- */}
+        <Col xs={24}>
+          <Card
+            size="small"
+            title={
+              <span>
+                最近变更
+                <Tag style={{ marginLeft: 8 }}>{recent.length}</Tag>
+              </span>
+            }
+            extra={
+              <Popconfirm
+                title="清空最近变更记录？"
+                okText="清空"
+                cancelText="取消"
+                onConfirm={() => {
+                  clearRecentChanges();
+                  bump();
+                  message.success('已清空最近变更');
+                }}
+              >
+                <Button size="small" danger disabled={!recent.length}>
+                  清空
+                </Button>
+              </Popconfirm>
+            }
+          >
+            <Table<RecentChange>
+              rowKey={(r) => String(r.seq)}
+              size="small"
+              columns={recentColumns}
+              dataSource={recent}
+              pagination={{ pageSize: 10, hideOnSinglePage: true }}
+              locale={{ emptyText: '同步后会在这里显示其它电脑的改动' }}
+            />
+          </Card>
+        </Col>
+
         <Col xs={24} lg={12}>
           <Card size="small" title="本机数据库">
             <Descriptions column={{ xs: 1, md: 2 }} size="small" colon={false} labelStyle={{ width: 110 }}>
@@ -763,6 +1048,40 @@ export default function SyncPage() {
           </Card>
         </Col>
       </Row>
+
+      {/* ---------- 服务端连接二维码 ---------- */}
+      <Modal
+        open={qrOpen}
+        onCancel={() => setQrOpen(false)}
+        footer={<Button onClick={() => setQrOpen(false)}>关闭</Button>}
+        title="同事接入 · 连接二维码"
+        width={420}
+      >
+        <div style={{ textAlign: 'center' }}>
+          {qrUrl ? (
+            <img src={qrUrl} alt="连接二维码" width={200} height={200} style={{ width: 200, height: 200 }} />
+          ) : (
+            <div className="cv-muted" style={{ fontSize: 12, padding: '40px 0' }}>
+              {srv?.connectCode ? '正在生成二维码…' : '请先开启同步服务端后刷新'}
+            </div>
+          )}
+        </div>
+        <div style={{ marginTop: 12 }}>
+          <div className="cv-muted" style={{ fontSize: 12, marginBottom: 4 }}>
+            连接码文字
+          </div>
+          <Typography.Text
+            code
+            copyable={{ text: srv?.connectCode ?? '' }}
+            style={{ fontSize: 12, wordBreak: 'break-all', whiteSpace: 'pre-wrap' }}
+          >
+            {srv?.connectCode || '—'}
+          </Typography.Text>
+        </div>
+        <div className="cv-muted" style={{ fontSize: 12, marginTop: 10 }}>
+          同事在软件「同步队列」页点「粘贴连接码」，用手机扫码或把这段文字发给他即可
+        </div>
+      </Modal>
     </div>
   );
 }

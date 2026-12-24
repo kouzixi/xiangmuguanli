@@ -6,7 +6,7 @@
 //  - 本地独有数据不同步：local_state / sync_outbox / sync_incoming / file_texts / nearby_transfers。
 import { desktop } from '../desktop';
 import { getDb, persistNow } from './database';
-import { all, get, runNoPersist, type Param } from './query';
+import { all, get, run, runNoPersist, type Param } from './query';
 import { getLocalState, setLocalState } from './repo';
 import { nowIso, uid } from '../utils';
 
@@ -90,6 +90,90 @@ function normalizeUrl(raw: string): string {
   if (!u) return '';
   if (!/^https?:\/\//i.test(u)) u = 'http://' + u;
   return u.replace(/\/+$/, '');
+}
+
+/** 表名 → 中文名（列表展示 / 最近变通用）；未收录的表直接显示原表名 */
+export const SYNC_TABLE_LABEL: Record<string, string> = {
+  projects: '项目',
+  topics: '主题',
+  file_refs: '资料文件',
+  todos: '待办',
+  contacts: '联系人',
+  organizations: '单位',
+  people: '人员',
+  library_items: '资料库',
+  knowledge_docs: '知识库',
+  project_reviews: '审查',
+  deliveries: '交付',
+  web_links: '网址',
+  canvas_notes: '画布备注',
+  stages: '阶段',
+};
+
+export interface ParsedConnectCode {
+  host: string;
+  port: number;
+  token: string;
+  name?: string;
+}
+
+/**
+ * 解析连接码，支持三种写法：
+ *  ① 完整连接码 xjjt://sync?host=<ip>&port=<port>&token=<token>&name=<name>
+ *  ② 纯 URL http://ip:port（或带 ?token=...；令牌可另填）
+ *  ③ ip:port 简写（令牌另填）
+ */
+export function parseConnectCode(input: string): ParsedConnectCode | null {
+  const raw = String(input || '')
+    .trim()
+    .replace(/^[\s"'`]+|[\s"'`]+$/g, '')
+    .trim();
+  if (!raw) return null;
+  const validPort = (n: number) => Number.isFinite(n) && n >= 1 && n <= 65535;
+  const clean = (s: string | null) => String(s ?? '').trim();
+
+  // ① 完整连接码
+  if (/^xjjt:\/\//i.test(raw)) {
+    const qi = raw.indexOf('?');
+    if (qi < 0) return null;
+    let sp: URLSearchParams;
+    try {
+      sp = new URLSearchParams(raw.slice(qi + 1));
+    } catch {
+      return null;
+    }
+    const host = clean(sp.get('host'));
+    const port = parseInt(clean(sp.get('port')), 10);
+    if (!host || !validPort(port)) return null;
+    const token = clean(sp.get('token'));
+    const name = clean(sp.get('name'));
+    return name ? { host, port, token, name } : { host, port, token };
+  }
+
+  // ② 纯 URL http://ip:port
+  if (/^https?:\/\//i.test(raw)) {
+    try {
+      const u = new URL(raw);
+      const host = clean(u.hostname);
+      const port = u.port ? parseInt(u.port, 10) : u.protocol === 'https:' ? 443 : 80;
+      if (!host || !validPort(port)) return null;
+      const token = clean(u.searchParams.get('token'));
+      const name = clean(u.searchParams.get('name'));
+      return name ? { host, port, token, name } : { host, port, token };
+    } catch {
+      return null;
+    }
+  }
+
+  // ③ ip:port 简写
+  const m = /^([^\s:/?#]+):(\d{1,5})(?:\/.*)?$/.exec(raw);
+  if (m) {
+    const host = clean(m[1]);
+    const port = parseInt(m[2], 10);
+    if (!host || !validPort(port)) return null;
+    return { host, port, token: '' };
+  }
+  return null;
 }
 
 function ensureDeviceId(): string {
@@ -188,9 +272,24 @@ function readRowPayload(tbl: string, pk: string, rowId: string): { payload: Reco
   return { payload, updated_at: String(row.updated_at ?? '') };
 }
 
+let cachedDeviceName = '';
+
+/** 本机设备名（主进程 os.hostname()），取不到则空串 */
+async function localDeviceName(): Promise<string> {
+  if (cachedDeviceName) return cachedDeviceName;
+  try {
+    const info = await desktop.appInfo();
+    cachedDeviceName = String(info?.deviceName || info?.name || '').trim();
+  } catch {
+    cachedDeviceName = '';
+  }
+  return cachedDeviceName;
+}
+
 /** 推送本机 outbox 到服务端 */
 async function pushOutbox(cfg: SyncConfig): Promise<number> {
   let pushed = 0;
+  const deviceName = await localDeviceName();
   const maxBatches = 80;
   for (let b = 0; b < maxBatches; b++) {
     const rows = all<{ tbl: string; row_id: string; changed_at: string }>(
@@ -235,7 +334,13 @@ async function pushOutbox(cfg: SyncConfig): Promise<number> {
       method: 'POST',
       path: '/api/sync/push',
       token: cfg.token,
-      body: { deviceId: cfg.deviceId, changes: batch.map((c) => ({ tbl: c.tbl, rowId: c.rowId, payload: c.payload })) },
+      body: {
+        deviceId: cfg.deviceId,
+        deviceName,
+        changes: batch.map((c) => ({ tbl: c.tbl, rowId: c.rowId, payload: c.payload })),
+      },
+      // 非 ASCII 设备名做 encodeURIComponent，服务端解码；同时 body 里也带一份
+      headers: deviceName ? { 'X-Device-Name': encodeURIComponent(deviceName) } : undefined,
       timeoutMs: 60000,
     });
     if (!res.ok) throw new Error(res.error || '连接同步服务器失败');
@@ -281,6 +386,28 @@ interface RemoteChange {
   tbl: string;
   rowId: string;
   payload: Record<string, unknown>;
+  deviceId?: string;
+  deviceName?: string;
+  createdAt?: string;
+}
+
+/** 从变更 payload 里取一个可读的标题，用于「最近变更」列表 */
+function changeTitle(payload: Record<string, unknown>): string {
+  const pick = (k: string): string => {
+    const v = payload[k];
+    if (v === undefined || v === null) return '';
+    if (typeof v === 'object') return '';
+    return String(v).replace(/\s+/g, ' ').trim();
+  };
+  const name = pick('name');
+  if (name) return name.slice(0, 120);
+  const title = pick('title');
+  if (title) return title.slice(0, 120);
+  const content = pick('content');
+  if (content) return content.slice(0, 40);
+  const key = pick('key');
+  if (key) return key.slice(0, 120);
+  return '';
 }
 
 /** 把一批远端变更写入本地数据库（单事务） */
@@ -368,6 +495,25 @@ function applyRemoteChanges(list: RemoteChange[]): { applied: number; conflicts:
       // 触发器的 WHEN 已执行完毕，登记可以清掉
       runNoPersist('DELETE FROM sync_incoming WHERE tbl = ? AND row_id = ?', [def.name, pkVal]);
       applied++;
+      // 记一笔「最近变更」（谁、何时、改了什么）：本机独有，不参与同步
+      try {
+        const devId = String(ch.deviceId || '');
+        const devName = String(ch.deviceName || '').trim() || devId.slice(0, 6);
+        runNoPersist(
+          'INSERT OR REPLACE INTO sync_recent_changes (seq, tbl, row_id, device_id, device_name, changed_at, title) VALUES (?,?,?,?,?,?,?)',
+          [
+            Number(ch.seq) || 0,
+            ch.tbl,
+            pkVal,
+            devId,
+            devName,
+            String(ch.createdAt || '') || nowIso(),
+            changeTitle(payload),
+          ],
+        );
+      } catch {
+        /* 记录失败不影响同步 */
+      }
     }
     const lastSeq = list[list.length - 1].seq;
     runNoPersist('INSERT OR REPLACE INTO local_state (key, value) VALUES (?, ?)', [LS.cursor, String(lastSeq)]);
@@ -511,4 +657,53 @@ export function syncNow(opts: { pushOnly?: boolean; pullOnly?: boolean } = {}): 
 
 export function isSyncing(): boolean {
   return !!running;
+}
+
+export interface RecentChange {
+  seq: number;
+  tbl: string;
+  rowId: string;
+  deviceId: string;
+  deviceName: string;
+  changedAt: string;
+  title: string;
+}
+
+/** 最近同步进来的变更（本机记录，按时间倒序） */
+export function listRecentChanges(limit = 50): RecentChange[] {
+  const n = Math.max(1, Math.min(500, Math.floor(Number(limit) || 50)));
+  try {
+    const rows = all<{
+      seq: number;
+      tbl: string;
+      row_id: string;
+      device_id: string;
+      device_name: string;
+      changed_at: string;
+      title: string;
+    }>(
+      'SELECT seq, tbl, row_id, device_id, device_name, changed_at, title FROM sync_recent_changes ORDER BY changed_at DESC, seq DESC LIMIT ?',
+      [n],
+    );
+    return rows.map((r) => ({
+      seq: Number(r.seq) || 0,
+      tbl: String(r.tbl || ''),
+      rowId: String(r.row_id || ''),
+      deviceId: String(r.device_id || ''),
+      deviceName: String(r.device_name || ''),
+      changedAt: String(r.changed_at || ''),
+      title: String(r.title || ''),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/** 清空本机的「最近变更」记录 */
+export function clearRecentChanges(): void {
+  try {
+    run('DELETE FROM sync_recent_changes');
+  } catch {
+    /* ignore */
+  }
 }
