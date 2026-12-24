@@ -64,9 +64,9 @@ export default function DashboardPage() {
               <ApartmentOutlined />
             </div>
             <div>
-              <div className="stat-label">洽谈中</div>
+              <div className="stat-label">跟踪中</div>
               <div className="stat-value">{negotiating}</div>
-              <div className="stat-sub">前期跟进项目</div>
+              <div className="stat-sub">跟踪中的项目</div>
             </div>
           </div>
         </Col>
@@ -76,9 +76,9 @@ export default function DashboardPage() {
               <CheckSquareOutlined />
             </div>
             <div>
-              <div className="stat-label">已签约</div>
+              <div className="stat-label">实施中</div>
               <div className="stat-value">{won}</div>
-              <div className="stat-sub">进入交付阶段</div>
+              <div className="stat-sub">已承接正在实施</div>
             </div>
           </div>
         </Col>
@@ -178,13 +178,14 @@ export default function DashboardPage() {
                   >
                     <span className="recent-dot" style={{ background: p.color ?? p.stage_color ?? '#94a3b8' }} />
                     <div className="recent-main">
+                      <div className="proj-card-unit">{p.owner_unit ?? '未填写项目单位'}</div>
                       <div className="recent-name">
                         {p.name}
                         {p.pinned_at && <Tag color="gold" className="ml6">置顶</Tag>}
                         {p.parent_name && <Tag color="purple" className="ml6">子项目</Tag>}
                       </div>
                       <div className="recent-meta">
-                        {p.code ?? '未编号'} · {p.stage_name ?? '未设阶段'} · 负责人 {p.owner_name ?? '未指定'}
+                        {p.code ?? '未编号'} · 客户：{p.client ?? '未填写'} · {p.stage_name ?? '未设阶段'} · 负责人 {p.owner_name ?? '未指定'}
                       </div>
                     </div>
                     <div className="recent-progress">

@@ -99,7 +99,7 @@ export function useProjectMenu() {
         },
         { key: 'color', label: '颜色', icon: <BgColorsOutlined />, children: colorMenuItems },
         { key: 'stage', label: '阶段', icon: <UnorderedListOutlined />, children: stageMenuItems },
-        { key: 'deal', label: '洽谈状态', icon: <UnorderedListOutlined />, children: dealMenuItems },
+        { key: 'deal', label: '项目状态', icon: <UnorderedListOutlined />, children: dealMenuItems },
         { type: 'divider' },
         { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> },
         { key: 'copyInfo', label: '复制项目信息', icon: <CopyOutlined /> },
@@ -149,7 +149,7 @@ export function useProjectMenu() {
           const v = key.slice('deal:'.length) as keyof typeof DEAL_STATUS;
           updateProject(p.id, { deal_status: v });
           bump();
-          message.success('洽谈状态已更新');
+          message.success('项目状态已更新');
           return;
         }
         if (key === 'copyName') {
@@ -163,6 +163,7 @@ export function useProjectMenu() {
         if (key === 'copyInfo') {
           const text = [
             `名称：${p.name}`,
+            `项目单位：${p.owner_unit ?? ''}`,
             `编号：${p.code ?? ''}`,
             `客户：${p.client ?? ''}`,
             `阶段：${stageName}`,

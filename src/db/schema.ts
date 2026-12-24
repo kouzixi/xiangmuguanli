@@ -255,11 +255,11 @@ CREATE INDEX idx_sync_incoming ON sync_incoming(tbl, row_id);
 
 -- ============ 种子数据：默认阶段 ============
 INSERT INTO stages (id, name, color, sort_order, created_at, updated_at) VALUES
-  ('stage-01', '前期洽谈', '#64748b', 1, '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z'),
+  ('stage-01', '前期准备', '#64748b', 1, '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z'),
   ('stage-02', '方案设计', '#3b82f6', 2, '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z'),
   ('stage-03', '初步设计', '#6366f1', 3, '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z'),
-  ('stage-04', '施工图',   '#8b5cf6', 4, '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z'),
-  ('stage-05', '施工配合', '#f59e0b', 5, '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z');
+  ('stage-04', '施工图设计', '#8b5cf6', 4, '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z'),
+  ('stage-05', '施工实施', '#f59e0b', 5, '2025-01-01T00:00:00.000Z', '2025-01-01T00:00:00.000Z');
 `;
 
 function v1(): string {
@@ -583,4 +583,14 @@ ALTER TABLE library_items ADD COLUMN sha256 TEXT;
 `;
 }
 
-export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6(), v7(), v8()];
+// v9：项目单位（承接/实施本项目的单位）
+function v9(): string {
+  return `
+ALTER TABLE projects ADD COLUMN owner_unit TEXT;
+UPDATE stages SET name='前期准备' WHERE id='stage-01' AND name='前期洽谈';
+UPDATE stages SET name='施工图设计' WHERE id='stage-04' AND name='施工图';
+UPDATE stages SET name='施工实施' WHERE id='stage-05' AND name='施工配合';
+`;
+}
+
+export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6(), v7(), v8(), v9()];

@@ -41,7 +41,7 @@ export default function ProjectsPage() {
       <div className="filter-bar">
         <Input.Search
           allowClear
-          placeholder="搜索项目名称 / 编号 / 客户"
+          placeholder="搜索项目名称 / 编号 / 项目单位 / 客户"
           style={{ width: 280 }}
           onChange={(e) => setSearch(e.target.value)}
         />
@@ -90,6 +90,7 @@ export default function ProjectsPage() {
               >
                 <div className="proj-card-bar" style={{ background: p.color ?? p.stage_color ?? '#94a3b8' }} />
                 <div className="proj-card-body">
+                  <div className="proj-card-unit">{p.owner_unit ?? '未填写项目单位'}</div>
                   <div className="proj-card-top">
                     <div className="proj-card-name" title={p.name}>
                       {p.name}
@@ -119,7 +120,7 @@ export default function ProjectsPage() {
                   </div>
 
                   <div className="proj-card-meta">
-                    {p.code ?? '未编号'} · {p.client ?? '未填写客户'}
+                    {p.code ?? '未编号'} · 客户：{p.client ?? '未填写'}
                   </div>
 
                   <div className="proj-card-tags">

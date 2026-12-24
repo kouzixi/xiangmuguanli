@@ -28,6 +28,7 @@ export default function ProjectFormModal({ open, project, defaultParentId, onClo
     setParents(listProjects({ parentId: null }).filter((p) => p.id !== project?.id));
     form.setFieldsValue({
       name: project?.name ?? '',
+      owner_unit: project?.owner_unit ?? '',
       code: project?.code ?? '',
       client: project?.client ?? '',
       address: project?.address ?? '',
@@ -52,6 +53,7 @@ export default function ProjectFormModal({ open, project, defaultParentId, onClo
     try {
       const input = {
         name: String(v.name).trim(),
+        owner_unit: v.owner_unit?.trim() || null,
         code: v.code?.trim() || null,
         client: v.client?.trim() || null,
         address: v.address?.trim() || null,
@@ -94,6 +96,9 @@ export default function ProjectFormModal({ open, project, defaultParentId, onClo
       destroyOnClose={false}
     >
       <Form form={form} layout="vertical" requiredMark="optional">
+        <Form.Item name="owner_unit" label="项目单位">
+          <Input placeholder="例如：中交第三航务工程局" />
+        </Form.Item>
         <Form.Item name="name" label="项目名称" rules={[{ required: true, message: '请填写项目名称' }]}>
           <Input placeholder="例如：滨江片区控制性详细规划" />
         </Form.Item>
@@ -101,7 +106,7 @@ export default function ProjectFormModal({ open, project, defaultParentId, onClo
           <Form.Item name="code" label="项目编号">
             <Input placeholder="例如：XQ-2025-001" />
           </Form.Item>
-          <Form.Item name="client" label="客户 / 业主">
+          <Form.Item name="client" label="客户 / 业主单位">
             <Input placeholder="业主单位名称" />
           </Form.Item>
         </div>
@@ -127,7 +132,7 @@ export default function ProjectFormModal({ open, project, defaultParentId, onClo
           </Form.Item>
         </div>
         <div className="form-row-2">
-          <Form.Item name="deal_status" label="签约状态">
+          <Form.Item name="deal_status" label="项目状态">
             <Select
               options={Object.entries(DEAL_STATUS).map(([value, v]) => ({ value, label: v.label }))}
             />

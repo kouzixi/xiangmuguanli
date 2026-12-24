@@ -112,7 +112,7 @@ export default function MapPage({ initialProjectId }: { initialProjectId?: strin
         <Input
           allowClear
           prefix={<SearchOutlined />}
-          placeholder="搜索项目名称 / 编号 / 客户"
+          placeholder="搜索项目名称 / 编号 / 项目单位 / 客户"
           value={q}
           onChange={(e) => setQ(e.target.value)}
         />

@@ -87,8 +87,9 @@ export default function OverviewTab({ project, onGoTab }: Props) {
 
   const fields: Array<[string, React.ReactNode]> = [
     ['当前阶段', project.stage_name ?? '未设阶段'],
+    ['项目单位', project.owner_unit ?? '—'],
     ['负责人', project.owner_name ?? '未指定'],
-    ['客户 / 业主', project.client ?? '—'],
+    ['客户 / 业主单位', project.client ?? '—'],
     ['项目编号', project.code ?? '—'],
     ['成员', `${project.member_count ?? 0} 人`],
     ['子项目', `${project.child_count ?? 0} 个`],

@@ -145,8 +145,8 @@ export function listProjects(filter: ProjectFilter = {}): ProjectView[] {
   }
   if (filter.search && filter.search.trim()) {
     const q = `%${filter.search.trim()}%`;
-    where.push('(p.name LIKE ? OR IFNULL(p.code, \'\') LIKE ? OR IFNULL(p.client, \'\') LIKE ?)');
-    params.push(q, q, q);
+    where.push('(p.name LIKE ? OR IFNULL(p.code, \'\') LIKE ? OR IFNULL(p.owner_unit, \'\') LIKE ? OR IFNULL(p.client, \'\') LIKE ?)');
+    params.push(q, q, q, q);
   }
   if (filter.parentId === null) {
     where.push('p.parent_id IS NULL');
@@ -177,6 +177,7 @@ export interface ProjectInput {
   id?: string;
   name: string;
   code?: string | null;
+  owner_unit?: string | null;
   client?: string | null;
   stage_id?: string | null;
   owner_id?: string | null;
@@ -196,12 +197,13 @@ export function createProject(input: ProjectInput): string {
   const id = input.id || uid();
   const t = nowIso();
   run(
-    `INSERT INTO projects (id, code, name, client, stage_id, owner_id, deal_status, progress, note, parent_id, color, extra, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO projects (id, code, name, owner_unit, client, stage_id, owner_id, deal_status, progress, note, parent_id, color, extra, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       id,
       input.code ?? null,
       input.name,
+      input.owner_unit ?? null,
       input.client ?? null,
       input.stage_id ?? null,
       input.owner_id ?? null,

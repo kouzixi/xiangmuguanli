@@ -23,6 +23,7 @@ export interface Project {
   id: string;
   code: string | null;
   name: string;
+  owner_unit: string | null;
   client: string | null;
   stage_id: string | null;
   owner_id: string | null;

@@ -23,6 +23,7 @@
     "@xyflow/react": "^12.4.4",
     "antd": "^5.24.2",
     "electron-updater": "^6.8.11",
+    "fflate": "^0.8.2",
     "leaflet": "^1.9.4",
     "qrcode": "^1.5.4",
     "react": "^18.3.1",

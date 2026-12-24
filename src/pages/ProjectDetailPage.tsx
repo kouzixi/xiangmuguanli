@@ -92,7 +92,10 @@ export default function ProjectDetailPage({ projectId, initialTab, initialNodeKe
               {project.parent_name && <Tag color="purple">子项目 · {project.parent_name}</Tag>}
             </div>
             <div className="detail-sub">
-              {project.code ?? '未编号'} · {project.client ?? '未填写客户'} · 负责人 {project.owner_name ?? '未指定'}
+              <div>项目单位：{project.owner_unit ?? '未填写'}</div>
+              <div>
+                {project.code ?? '未编号'} · 客户：{project.client ?? '未填写'} · 负责人 {project.owner_name ?? '未指定'}
+              </div>
             </div>
           </div>
         </div>

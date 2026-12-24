@@ -75,9 +75,9 @@ export function offsetDateInput(days: number): string {
 }
 
 export const DEAL_STATUS = {
-  negotiating: { label: '洽谈中', color: 'blue' },
-  won: { label: '已签约', color: 'green' },
-  lost: { label: '已丢单', color: 'default' },
+  negotiating: { label: '跟踪中', color: 'blue' },
+  won: { label: '实施中', color: 'green' },
+  lost: { label: '已完结', color: 'default' },
   paused: { label: '已暂停', color: 'orange' },
 } as const;
 
