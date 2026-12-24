@@ -53,7 +53,7 @@ const webFallback: DesktopBridge = {
   isElectron: false,
   async appInfo(): Promise<AppInfo> {
     return {
-      version: '2.8.1',
+      version: '2.9.0',
       name: '厦金大桥测控中心项目管理',
       deviceName: '',
       electron: '',

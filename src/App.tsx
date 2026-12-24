@@ -242,7 +242,17 @@ export default function App() {
           hasAnyProject = false;
         }
         const isFirstRun = !welcomeDone && !hasAnyProject;
-        if (isFirstRun) {
+        // 冒烟测试：自动完成向导（选「从空白项目开始」），等价于已完成首次设置的普通用户
+        const smokeAuto = !!(await desktop.appInfo()).smoke;
+        if (isFirstRun && smokeAuto) {
+          try {
+            setLocalState('welcome_done', new Date().toISOString());
+            setLocalState('welcome_choice', 'blank');
+          } catch {
+            /* ignore */
+          }
+          seedDemoIfNeeded();
+        } else if (isFirstRun) {
           if (!cancelled) setShowWelcome(true);
         } else {
           seedDemoIfNeeded();

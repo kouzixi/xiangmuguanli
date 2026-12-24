@@ -14,6 +14,8 @@ export interface AppInfo {
   version: string;
   name: string;
   deviceName?: string;
+  /** 冒烟测试模式（主进程 SMOKE_TEST=1） */
+  smoke?: boolean;
   electron: string;
   chrome: string;
   node: string;

@@ -894,7 +894,7 @@ export default function SyncPage() {
             }
           >
             <Descriptions column={{ xs: 1, md: 2 }} size="small" colon={false} labelStyle={{ width: 110 }}>
-              <Descriptions.Item label="当前版本">v{info?.version ?? '2.8.1'}</Descriptions.Item>
+              <Descriptions.Item label="当前版本">v{info?.version ?? '2.9.0'}</Descriptions.Item>
               <Descriptions.Item label="更新状态">{update.message || '尚未检查'}</Descriptions.Item>
             </Descriptions>
             <div className="cv-muted" style={{ fontSize: 12 }}>
@@ -993,7 +993,7 @@ export default function SyncPage() {
               <Descriptions.Item label="运行模式">
                 {isElectron ? `桌面版（Electron ${info?.electron ?? ''}）` : '浏览器预览（localStorage 持久化）'}
               </Descriptions.Item>
-              <Descriptions.Item label="应用版本">v{info?.version ?? '2.8.1'}</Descriptions.Item>
+              <Descriptions.Item label="应用版本">v{info?.version ?? '2.9.0'}</Descriptions.Item>
               <Descriptions.Item label="数据目录" span={2}>
                 <Typography.Text code copyable={{ text: info?.dataDir ?? '' }} style={{ fontSize: 12 }}>
                   {info?.dataDir ?? '—'}

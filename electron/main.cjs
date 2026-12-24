@@ -770,6 +770,7 @@ function registerIpc() {
     documentsDir: app.getPath('documents'),
     dbPath: dbPath(),
     isDev,
+    smoke: process.env.SMOKE_TEST === '1' && process.env.SMOKE_WELCOME !== '1',
   }));
 
   ipcMain.handle('app:wasm', () => {
