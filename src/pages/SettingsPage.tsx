@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { App, Button, Card, Col, Descriptions, Input, Popconfirm, Row, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Input, Modal, Popconfirm, Radio, Row, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
   DownloadOutlined,
@@ -12,6 +12,15 @@ import {
 import { useApp } from '../app-context';
 import { exportBackup, exportBytes, importBackup, replaceWithBackupBytes, schemaVersion } from '../db/database';
 import { getLocalState, setLocalState } from '../db/repo';
+import {
+  detectSampleData,
+  findDuplicateProject,
+  importProjectPackage,
+  readProjectPackage,
+  summarizeImportResult,
+  type ImportConflictStrategy,
+  type ProjectPackageReadResult,
+} from '../db/projectPackage';
 import { localDateStamp } from '../db/autoBackup';
 import { desktop } from '../desktop';
 import type { BackupFileInfo } from '../env';
@@ -44,6 +53,11 @@ export default function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [libDir, setLibDir] = useState<string>(info?.libraryDir ?? '');
   const [schemaVer, setSchemaVer] = useState(0);
+  const [pkg, setPkg] = useState<ProjectPackageReadResult | null>(null);
+  const [pkgOpen, setPkgOpen] = useState(false);
+  const [pkgConflict, setPkgConflict] = useState<ImportConflictStrategy>('copy');
+  const [pkgCleanup, setPkgCleanup] = useState(true);
+  const [pkgImporting, setPkgImporting] = useState(false);
   const dirInit = useRef(false);
 
   // 没设置过备份文件夹时，默认用「文档\厦金大桥测控中心项目管理备份」（只初始化一次，用户清空输入时不再强行改回）
@@ -204,6 +218,68 @@ export default function SettingsPage() {
     message.success(`附件目录已切换到：${r.dir ?? ''}${r.copied ? `（已复制 ${r.copied} 个已有文件）` : ''}，重新打开程序后完全生效`);
   };
 
+  // ---------- 项目包导入 ----------
+  const pkgInfo = useMemo(() => {
+    const data = pkg?.data;
+    if (!pkg || !data) return null;
+    const proj = data.project as Record<string, unknown>;
+    const name = proj.name == null ? '' : String(proj.name);
+    const code = proj.code == null ? '' : String(proj.code);
+    const ownerUnit = proj.owner_unit == null ? '' : String(proj.owner_unit);
+    const dup = findDuplicateProject(code, name);
+    const sample = detectSampleData();
+    return { name, code, ownerUnit, dup, sample };
+  }, [pkg, rev]);
+
+  const pickProjectPackage = async () => {
+    if (!isElectron) {
+      message.info('浏览器预览模式不支持导入项目包');
+      return;
+    }
+    try {
+      const r = await readProjectPackage();
+      if (!r.ok) {
+        if (!r.canceled) message.error(r.error || '读取项目包失败');
+        return;
+      }
+      setPkg(r);
+      setPkgConflict('copy');
+      setPkgCleanup(true);
+      setPkgOpen(true);
+    } catch (e) {
+      message.error('读取项目包失败：' + (e instanceof Error ? e.message : String(e)));
+    }
+  };
+
+  const closePkgModal = () => {
+    const dir = pkg?.stashDir;
+    setPkgOpen(false);
+    setPkg(null);
+    if (dir) void desktop.projectImportCleanup(dir);
+  };
+
+  const runImportProjectPackage = async () => {
+    if (!pkg) return;
+    setPkgImporting(true);
+    try {
+      const out = await importProjectPackage(pkg, {
+        cleanupSamples: pkgCleanup && !!pkgInfo?.sample.hasAny,
+        conflict: pkgConflict,
+      });
+      if (out.skipped) message.info(summarizeImportResult(out));
+      else message.success(summarizeImportResult(out), 6);
+      const dir = pkg.stashDir;
+      setPkgOpen(false);
+      setPkg(null);
+      bump();
+      if (dir) await desktop.projectImportCleanup(dir);
+    } catch (e) {
+      message.error('导入项目包失败：' + (e instanceof Error ? e.message : String(e)));
+    } finally {
+      setPkgImporting(false);
+    }
+  };
+
   const columns: ColumnsType<BackupFileInfo> = [
     {
       title: '备份文件',
@@ -335,6 +411,18 @@ export default function SettingsPage() {
                 />
               </Tooltip>
             </div>
+
+            <div className="cv-field" style={{ marginTop: 14, borderTop: '1px solid var(--line, #eee)', paddingTop: 12 }}>
+              <label>项目包</label>
+              <Space wrap>
+                <Button icon={<ImportOutlined />} disabled={!isElectron} onClick={() => void pickProjectPackage()}>
+                  导入项目包…
+                </Button>
+              </Space>
+              <div className="cv-muted" style={{ fontSize: 12, marginTop: 4 }}>
+                项目包（.xjjtproj）包含项目的全部记录与资料文件，适合把自己整理好的项目发给同事。导入不会影响本机其它项目。
+              </div>
+            </div>
           </Card>
         </Col>
 
@@ -391,6 +479,104 @@ export default function SettingsPage() {
           </Card>
         </Col>
       </Row>
+
+      <Modal
+        open={pkgOpen}
+        title="导入项目包"
+        okText="确认导入"
+        cancelText="取消"
+        width={660}
+        confirmLoading={pkgImporting}
+        maskClosable={false}
+        onOk={() => void runImportProjectPackage()}
+        onCancel={() => {
+          if (!pkgImporting) closePkgModal();
+        }}
+      >
+        {pkg && pkgInfo ? (
+          <div>
+            <Descriptions column={2} size="small" bordered labelStyle={{ width: 88 }}>
+              <Descriptions.Item label="项目名" span={2}>
+                {pkgInfo.name || '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="编号">{pkgInfo.code || '—'}</Descriptions.Item>
+              <Descriptions.Item label="项目单位">{pkgInfo.ownerUnit || '—'}</Descriptions.Item>
+              <Descriptions.Item label="导出时间">
+                {pkg.manifest?.exportedAt ? formatDateTime(pkg.manifest.exportedAt) : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="来自">{pkg.manifest?.exportedFrom || '—'}</Descriptions.Item>
+              <Descriptions.Item label="记录数" span={2}>
+                主题 {pkg.manifest?.counts?.topics ?? 0} · 资料 {pkg.manifest?.counts?.file_refs ?? 0} · 待办{' '}
+                {pkg.manifest?.counts?.todos ?? 0} · 联系人 {pkg.manifest?.counts?.contacts ?? 0} · 资料库{' '}
+                {pkg.manifest?.counts?.library_items ?? 0}
+                {pkg.manifest?.counts?.subprojects ? ` · 子项目 ${pkg.manifest.counts.subprojects}` : ''}
+              </Descriptions.Item>
+              <Descriptions.Item label="文件" span={2}>
+                {pkg.manifest?.filesCount ?? pkg.files?.length ?? 0} 个，共{' '}
+                {formatBytes(pkg.manifest?.filesBytes ?? 0)}
+                {(pkg.files?.length ?? 0) !== (pkg.manifest?.filesCount ?? pkg.files?.length ?? 0)
+                  ? `（实际解包 ${pkg.files?.length ?? 0} 个）`
+                  : ''}
+              </Descriptions.Item>
+            </Descriptions>
+
+            {pkg.manifest?.missingFiles && pkg.manifest.missingFiles.length > 0 ? (
+              <Alert
+                style={{ marginTop: 10 }}
+                type="warning"
+                showIcon
+                message={`导出方打包时有 ${pkg.manifest.missingFiles.length} 个文件在本机找不到，未包含在项目包中`}
+                description={pkg.manifest.missingFiles
+                  .slice(0, 5)
+                  .map((f) => `${f.name}（${f.path}）`)
+                  .join('；')}
+              />
+            ) : null}
+
+            {pkgInfo.dup ? (
+              <Alert
+                style={{ marginTop: 10 }}
+                type="info"
+                showIcon
+                message={`本机已存在同编号/同名项目：「${pkgInfo.dup.name}」${pkgInfo.dup.code ? `（${pkgInfo.dup.code}）` : ''}`}
+                description={
+                  <Radio.Group
+                    style={{ marginTop: 6 }}
+                    value={pkgConflict}
+                    onChange={(e) => setPkgConflict(e.target.value as ImportConflictStrategy)}
+                  >
+                    <Space direction="vertical">
+                      <Radio value="copy">另存副本（名称后加「（导入）」，编号后加 -IMP，全部重新生成 ID）</Radio>
+                      <Radio value="overwrite">覆盖本机项目（本机旧项目及其子记录进回收站）</Radio>
+                      <Radio value="skip">跳过（不导入）</Radio>
+                    </Space>
+                  </Radio.Group>
+                }
+              />
+            ) : (
+              <Alert
+                style={{ marginTop: 10 }}
+                type="success"
+                showIcon
+                message="本机没有同编号/同名项目，将直接导入（保留原记录 ID）"
+              />
+            )}
+
+            {pkgInfo.sample.hasAny ? (
+              <div style={{ marginTop: 10 }}>
+                <Checkbox checked={pkgCleanup} onChange={(e) => setPkgCleanup(e.target.checked)}>
+                  导入完成后清理本机的示例项目和示例资料
+                </Checkbox>
+                <div className="cv-muted" style={{ fontSize: 12, marginTop: 2 }}>
+                  检测到示例项目 {pkgInfo.sample.projects.length} 个、示例资料{' '}
+                  {pkgInfo.sample.libraryItems.length} 条、示例联系人 {pkgInfo.sample.contacts.length} 个、示例单位{' '}
+                  {pkgInfo.sample.organizations.length} 个、示例人员 {pkgInfo.sample.people.length} 个（清理后可在回收站恢复）
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </Modal>
     </div>
   );
 }

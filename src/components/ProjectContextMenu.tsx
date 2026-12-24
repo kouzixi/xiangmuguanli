@@ -5,6 +5,7 @@ import {
   BgColorsOutlined,
   CopyOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
   EyeOutlined,
   PlusOutlined,
@@ -15,9 +16,10 @@ import {
 } from '@ant-design/icons';
 import { useApp } from '../app-context';
 import { deleteProject, listStages, setProjectPinned, updateProject } from '../db/repo';
+import { exportProjectPackage } from '../db/projectPackage';
 import { restoreTrashItem } from '../db/trash';
 import type { ProjectView } from '../types';
-import { DEAL_STATUS } from '../utils';
+import { DEAL_STATUS, formatBytes } from '../utils';
 import { MENU_COLORS, type CtxMenuItems } from './ContextMenu';
 
 export interface ProjectMenuResult {
@@ -104,6 +106,7 @@ export function useProjectMenu() {
         { key: 'copyName', label: '复制名称', icon: <CopyOutlined /> },
         { key: 'copyInfo', label: '复制项目信息', icon: <CopyOutlined /> },
         { key: 'send', label: '发送给同事', icon: <SendOutlined /> },
+        { key: 'exportPkg', label: '导出项目包…', icon: <DownloadOutlined /> },
         { type: 'divider' },
         { key: 'delete', label: '删除项目', danger: true, icon: <DeleteOutlined /> },
       ];
@@ -183,6 +186,36 @@ export function useProjectMenu() {
             /* ignore */
           }
           navigate('/nearby');
+          return;
+        }
+        if (key === 'exportPkg') {
+          const hide = message.loading(`正在打包「${p.name}」…`, 0);
+          void (async () => {
+            try {
+              const r = await exportProjectPackage(p.id);
+              hide();
+              if (!r.ok) {
+                if (!r.canceled) message.error('导出项目包失败：' + (r.error || '未知错误'));
+                return;
+              }
+              message.success(
+                `项目包已导出：${r.path ?? ''}（${r.filesCount ?? 0} 个文件，${formatBytes(r.bytes ?? 0)}）`,
+              );
+              const warns: string[] = [];
+              if (r.missingFiles && r.missingFiles.length) {
+                warns.push(`${r.missingFiles.length} 个文件在本机找不到，未打包`);
+              }
+              if (r.skipped && r.skipped.length) {
+                warns.push(`${r.skipped.length} 个文件过大（>200MB）已跳过`);
+              }
+              if (warns.length) {
+                message.warning(warns.join('；') + (r.missingFiles && r.missingFiles.length ? `（如：${r.missingFiles.slice(0, 3).map((f) => f.name).join('、')}）` : ''));
+              }
+            } catch (e) {
+              hide();
+              message.error('导出项目包失败：' + (e instanceof Error ? e.message : String(e)));
+            }
+          })();
           return;
         }
         if (key === 'delete') {

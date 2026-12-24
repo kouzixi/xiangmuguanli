@@ -8,6 +8,7 @@ import * as fileIndexApi from './db/fileIndex';
 import * as syncApi from './db/syncEngine';
 import * as fileSyncApi from './db/fileSync';
 import * as trashApi from './db/trash';
+import * as projectPackageApi from './db/projectPackage';
 import * as databaseApi from './db/database';
 import { desktop as desktopApi } from './desktop';
 
@@ -18,6 +19,7 @@ import { desktop as desktopApi } from './desktop';
   sync: syncApi,
   fileSync: fileSyncApi,
   trash: trashApi,
+  projectPackage: projectPackageApi,
   database: databaseApi,
   desktop: desktopApi,
 };

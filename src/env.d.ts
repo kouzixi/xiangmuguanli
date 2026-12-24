@@ -45,6 +45,89 @@ export interface UpdateStatus {
   percent?: number;
 }
 
+export interface ProjectPackageSkippedFile {
+  rel: string;
+  abs: string;
+  size: number;
+}
+
+export interface ProjectPackageFileEntry {
+  /** 包内相对路径，如 files/refs/<refId>/<filename> */
+  rel: string;
+  /** 本机绝对路径 */
+  abs: string;
+  refId?: string;
+  itemId?: string;
+}
+
+export interface ProjectPackageManifest {
+  format: 'xjjtproj';
+  version: number;
+  appName: string;
+  appVersion?: string;
+  projectName: string;
+  projectCode?: string | null;
+  ownerUnit?: string | null;
+  exportedAt: string;
+  exportedFrom?: string;
+  counts: Record<string, number>;
+  filesCount: number;
+  filesBytes: number;
+  missingFiles: Array<{ name: string; path: string }>;
+  skippedBigFiles: ProjectPackageSkippedFile[];
+}
+
+export interface ProjectExportArgs {
+  targetPath: string;
+  manifest: ProjectPackageManifest;
+  dataJson: string;
+  files: ProjectPackageFileEntry[];
+}
+
+export interface ProjectExportResult {
+  ok: boolean;
+  canceled?: boolean;
+  path?: string;
+  stats?: { files: number; bytes: number; skipped: ProjectPackageSkippedFile[] };
+  error?: string;
+}
+
+export interface ProjectPickSaveResult {
+  ok: boolean;
+  canceled?: boolean;
+  path?: string;
+  error?: string;
+}
+
+export interface ProjectStashFile {
+  rel: string;
+  name: string;
+  size: number;
+  extractTo?: string;
+}
+
+export interface ProjectImportReadResult {
+  ok: boolean;
+  canceled?: boolean;
+  path?: string;
+  manifest?: ProjectPackageManifest;
+  dataJson?: string;
+  files?: ProjectStashFile[];
+  stashDir?: string;
+  error?: string;
+}
+
+export interface ProjectImportCleanupResult {
+  ok: boolean;
+  error?: string;
+}
+
+export interface ProjectImportPlaceResult {
+  ok: boolean;
+  path?: string;
+  error?: string;
+}
+
 export interface DesktopBridge {
   isElectron: boolean;
   appInfo(): Promise<AppInfo>;
@@ -131,6 +214,12 @@ export interface DesktopBridge {
     name: string;
   }): Promise<{ ok: boolean; path?: string; cached?: boolean; error?: string }>;
   onSyncFileEvent(cb: (ev: SyncFileEvent) => void): () => void;
+  // ---- 项目包（导出 / 导入） ----
+  projectExport(args: ProjectExportArgs): Promise<ProjectExportResult>;
+  projectPickSavePath(defaultName: string): Promise<ProjectPickSaveResult>;
+  projectImportRead(): Promise<ProjectImportReadResult>;
+  projectImportCleanup(dir: string): Promise<ProjectImportCleanupResult>;
+  projectImportPlaceFile(srcAbs: string, destDir: string, newName: string): Promise<ProjectImportPlaceResult>;
 }
 
 export interface SyncFileEvent {

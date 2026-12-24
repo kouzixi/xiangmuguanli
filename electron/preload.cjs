@@ -65,6 +65,13 @@ contextBridge.exposeInMainWorld('desktop', {
     ipcRenderer.on('nearby:event', listener);
     return () => ipcRenderer.removeListener('nearby:event', listener);
   },
+  // ---- 项目包（导出 / 导入） ----
+  projectExport: (args) => ipcRenderer.invoke('project:export', args),
+  projectPickSavePath: (defaultName) => ipcRenderer.invoke('project:pick-save-path', defaultName),
+  projectImportRead: () => ipcRenderer.invoke('project:import-read'),
+  projectImportCleanup: (dir) => ipcRenderer.invoke('project:import-cleanup', dir),
+  projectImportPlaceFile: (srcAbs, destDir, newName) =>
+    ipcRenderer.invoke('project:import-place-file', srcAbs, destDir, newName),
   // ---- 同步服务端 / 请求代理 ----
   syncServerState: () => ipcRenderer.invoke('sync:server-state'),
   syncServerUpdate: (patch) => ipcRenderer.invoke('sync:server-update', patch),

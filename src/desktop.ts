@@ -228,6 +228,21 @@ const webFallback: DesktopBridge = {
   onSyncFileEvent() {
     return () => {};
   },
+  async projectExport() {
+    return { ok: false, error: '仅桌面版支持' };
+  },
+  async projectPickSavePath() {
+    return { ok: false, error: '仅桌面版支持' };
+  },
+  async projectImportRead() {
+    return { ok: false, error: '仅桌面版支持' };
+  },
+  async projectImportCleanup() {
+    return { ok: false, error: '仅桌面版支持' };
+  },
+  async projectImportPlaceFile() {
+    return { ok: false, error: '仅桌面版支持' };
+  },
 };
 
 export const desktop: DesktopBridge =

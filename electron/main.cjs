@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
+const fflate = require('fflate');
 const nearby = require('./nearby.cjs');
 const sync = require('./sync.cjs');
 
@@ -670,6 +671,29 @@ function statOne(p) {
   }
 }
 
+// 项目包内的相对路径安全校验：拒绝 .. / 盘符 / 以斜杠开头 / 反斜杠等
+function safeZipRel(rel) {
+  let s = String(rel || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!s) return '';
+  if (/^[A-Za-z]:/.test(s)) return '';
+  const parts = s.split('/').filter((p) => p.length > 0);
+  if (!parts.length) return '';
+  for (const part of parts) {
+    if (part === '.' || part === '..') return '';
+  }
+  return parts.join('/');
+}
+
+function isInsideDir(target, dir) {
+  try {
+    const t = path.resolve(target);
+    const d = path.resolve(dir);
+    return t === d || t.startsWith(d + path.sep);
+  } catch {
+    return false;
+  }
+}
+
 function findWasm() {
   const candidates = [
     path.join(app.getAppPath(), 'node_modules', 'sql.js', 'dist', 'sql-wasm.wasm'),
@@ -966,6 +990,188 @@ function registerIpc() {
 
   // ---------- 附件（资料库文件）存放位置 ----------
   ipcMain.handle('library:getDir', () => libraryDir());
+
+  // ---------- 项目包（.xjjtproj：zip 打包 / 解包） ----------
+  ipcMain.handle('project:pick-save-path', async (_e, defaultName) => {
+    try {
+      // 冒烟测试：用环境变量指定保存路径，跳过对话框
+      if (process.env.SMOKE_TEST === '1' && process.env.SMOKE_PKG_SAVE_PATH) {
+        return { ok: true, path: process.env.SMOKE_PKG_SAVE_PATH };
+      }
+      const win = BrowserWindow.getFocusedWindow() || mainWindow;
+      const raw = String(defaultName || '').trim() || '项目包.xjjtproj';
+      const safe = raw.replace(/[\\/:*?"<>|]/g, '_');
+      const r = await dialog.showSaveDialog(win, {
+        title: '保存项目包',
+        defaultPath: path.join(app.getPath('documents'), safe),
+        filters: [{ name: '项目包', extensions: ['xjjtproj'] }],
+      });
+      if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+      const outPath = /\.xjjtproj$/i.test(r.filePath) ? r.filePath : r.filePath + '.xjjtproj';
+      return { ok: true, path: outPath };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  });
+
+  ipcMain.handle('project:export', async (_e, args) => {
+    try {
+      const targetPath = String((args && args.targetPath) || '');
+      if (!targetPath) return { ok: false, error: '未指定保存路径' };
+      const manifest = (args && args.manifest) || {};
+      const dataJson = String((args && args.dataJson) || '{}');
+      const files = Array.isArray(args && args.files) ? args.files : [];
+      const MAX_FILE_BYTES = 200 * 1024 * 1024;
+      const skipped = [];
+      let filesCount = 0;
+      let bytes = 0;
+      const zipData = {};
+      zipData['manifest.json'] = fflate.strToU8(JSON.stringify(manifest));
+      zipData['data.json'] = fflate.strToU8(dataJson);
+      for (const f of files) {
+        const rel = String((f && f.rel) || '');
+        const abs = String((f && f.abs) || '');
+        if (!rel || !abs) continue;
+        const entry = safeZipRel(rel.startsWith('files/') ? rel : 'files/' + rel);
+        if (!entry) continue;
+        try {
+          const st = fs.statSync(abs);
+          if (!st.isFile()) continue;
+          if (st.size > MAX_FILE_BYTES) {
+            skipped.push({ rel: entry, abs, size: st.size });
+            continue;
+          }
+          const buf = fs.readFileSync(abs);
+          zipData[entry] = new Uint8Array(buf);
+          filesCount++;
+          bytes += st.size;
+        } catch (err) {
+          skipped.push({ rel: entry, abs, size: 0 });
+        }
+      }
+      const zip = fflate.zipSync(zipData, { level: 1 });
+      ensureDir(path.dirname(targetPath));
+      const tmp = `${targetPath}.tmp-${process.pid}-${Date.now()}`;
+      fs.writeFileSync(tmp, Buffer.from(zip));
+      fs.renameSync(tmp, targetPath);
+      return { ok: true, path: targetPath, stats: { files: filesCount, bytes, skipped } };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  });
+
+  ipcMain.handle('project:import-read', async () => {
+    // 冒烟测试：用环境变量指定要读取的项目包，跳过对话框
+    if (process.env.SMOKE_TEST === '1' && process.env.SMOKE_PKG_OPEN_PATH) {
+      return readProjectPackageFile(process.env.SMOKE_PKG_OPEN_PATH);
+    }
+    const win = BrowserWindow.getFocusedWindow() || mainWindow;
+    let r;
+    try {
+      r = await dialog.showOpenDialog(win, {
+        title: '导入项目包',
+        properties: ['openFile'],
+        filters: [{ name: '项目包', extensions: ['xjjtproj', 'zip'] }],
+      });
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+    if (r.canceled || !r.filePaths || !r.filePaths.length) return { ok: false, canceled: true };
+    return readProjectPackageFile(r.filePaths[0]);
+  });
+
+  function readProjectPackageFile(p) {
+    try {
+      const buf = fs.readFileSync(p);
+      const entries = fflate.unzipSync(new Uint8Array(buf));
+      const dec = new TextDecoder('utf-8');
+      const manBytes = entries['manifest.json'];
+      const dataBytes = entries['data.json'];
+      if (!manBytes || !dataBytes) {
+        return { ok: false, path: p, error: '项目包格式不正确（缺少 manifest.json 或 data.json）' };
+      }
+      let manifest;
+      try {
+        manifest = JSON.parse(dec.decode(manBytes));
+      } catch {
+        return { ok: false, path: p, error: '项目包 manifest.json 解析失败' };
+      }
+      if (!manifest || manifest.format !== 'xjjtproj') {
+        return { ok: false, path: p, error: '不是有效的项目包文件' };
+      }
+      const dataJson = dec.decode(dataBytes);
+      const stashBase = path.join(app.getPath('userData'), 'import-stash');
+      const stamp = `${Date.now()}`;
+      const stashDir = path.join(stashBase, stamp);
+      ensureDir(stashDir);
+      const files = [];
+      for (const entryName of Object.keys(entries)) {
+        if (!entryName.startsWith('files/')) continue;
+        if (entryName.endsWith('/')) continue;
+        const rel = safeZipRel(entryName);
+        if (!rel) continue;
+        const outPath = path.join(stashDir, ...rel.split('/'));
+        if (!isInsideDir(outPath, stashDir)) continue;
+        const data = entries[entryName];
+        ensureDir(path.dirname(outPath));
+        fs.writeFileSync(outPath, Buffer.from(data));
+        files.push({ rel, name: path.basename(rel), size: data.length, extractTo: outPath });
+      }
+      return { ok: true, path: p, manifest, dataJson, files, stashDir };
+    } catch (e) {
+      return { ok: false, path: p, error: '读取项目包失败：' + String(e && e.message ? e.message : e) };
+    }
+  }
+
+  ipcMain.handle('project:import-cleanup', async (_e, dir) => {
+    try {
+      const base = path.resolve(app.getPath('userData'), 'import-stash');
+      const target = path.resolve(String(dir || ''));
+      if (!target || !isInsideDir(target, base) || target === base) return { ok: false, error: '拒绝清理非法目录' };
+      fs.rmSync(target, { recursive: true, force: true });
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  });
+
+  ipcMain.handle('project:import-place-file', async (_e, srcAbs, destDir, newName) => {
+    try {
+      const src = String(srcAbs || '');
+      if (!src) return { ok: false, error: '缺少源文件路径' };
+      let st;
+      try {
+        st = fs.statSync(src);
+      } catch {
+        return { ok: false, error: '源文件不存在（可能已被移动或删除）' };
+      }
+      if (!st.isFile()) return { ok: false, error: '不是文件' };
+      let dir = String(destDir || '').trim();
+      if (!dir) dir = path.join(app.getPath('userData'), 'imported', '项目包');
+      ensureDir(dir);
+      const base = String(newName || path.basename(src)).replace(/[\\/:*?"<>|]/g, '_').trim() || 'file';
+      let dest = path.join(dir, base);
+      if (fs.existsSync(dest)) {
+        try {
+          const existing = fs.statSync(dest);
+          if (existing.isFile() && existing.size === st.size) return { ok: true, path: dest };
+        } catch {
+          /* ignore */
+        }
+        const ext = path.extname(base);
+        const stem = base.slice(0, base.length - ext.length);
+        let n = 1;
+        while (fs.existsSync(dest)) {
+          dest = path.join(dir, `${stem}-${n}${ext}`);
+          n++;
+        }
+      }
+      fs.copyFileSync(src, dest);
+      return { ok: true, path: dest };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  });
 
   ipcMain.handle('library:chooseDir', async () => {
     const win = BrowserWindow.getFocusedWindow() || mainWindow;
