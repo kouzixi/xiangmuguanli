@@ -26,7 +26,7 @@ import { openDatabase, persistNow } from './db/database';
 import { indexAllFiles } from './db/fileIndex';
 import { autoBackupIfNeeded } from './db/autoBackup';
 import { seedDemoExtrasIfNeeded, seedDemoExtrasV4IfNeeded, seedDemoExtrasV5IfNeeded, seedDemoIfNeeded } from './db/seed';
-import { getProject, listLocalState, setLocalState, startNearbyTransfer, finishNearbyTransfer } from './db/repo';
+import { getLocalState, getProject, listLocalState, listProjects, setLocalState, startNearbyTransfer, finishNearbyTransfer } from './db/repo';
 import { getSyncConfig, isSyncConfigured, syncNow } from './db/syncEngine';
 import { initFileSyncEvents, setFileSyncNotifier, enqueuePendingUploads } from './db/fileSync';
 import type { AppInfo } from './env';
@@ -47,6 +47,8 @@ import TrashPage from './pages/TrashPage';
 import { trashTotal } from './db/trash';
 import ProjectFormModal from './components/ProjectFormModal';
 import CommandPalette from './components/CommandPalette';
+import WelcomeWizard, { type WelcomeChoiceKind } from './components/WelcomeWizard';
+import { nowIso } from './utils';
 import appIcon from './assets/app-icon.png';
 
 const { Sider, Content } = Layout;
@@ -81,6 +83,20 @@ export default function App() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [rev, setRev] = useState(0);
   const bump = useCallback(() => setRev((r) => r + 1), []);
+  const [showWelcome, setShowWelcome] = useState(false);
+  const finishWelcome = useCallback(
+    (kind: WelcomeChoiceKind) => {
+      try {
+        setLocalState('welcome_done', nowIso());
+        setLocalState('welcome_choice', kind);
+      } catch {
+        /* ignore */
+      }
+      bump();
+      setShowWelcome(false);
+    },
+    [bump],
+  );
 
   // ---- 外观：浅色 / 深色 / 跟随系统（存入 local_state，只属于本机） ----
   const [themeMode, setThemeModeState] = useState<ThemeMode>('light');
@@ -211,7 +227,26 @@ export default function App() {
     (async () => {
       try {
         await openDatabase();
-        seedDemoIfNeeded();
+        // 首次启动判断：未写过欢迎向导标记且本机没有任何未删除项目 → 弹欢迎向导，不自动建骨架项目。
+        // 已有项目的老用户升级后不会看到向导（seedDemoIfNeeded 对已有项目的库也是空操作）。
+        let welcomeDone = false;
+        let hasAnyProject = false;
+        try {
+          welcomeDone = !!getLocalState('welcome_done');
+        } catch {
+          welcomeDone = false;
+        }
+        try {
+          hasAnyProject = listProjects().length > 0;
+        } catch {
+          hasAnyProject = false;
+        }
+        const isFirstRun = !welcomeDone && !hasAnyProject;
+        if (isFirstRun) {
+          if (!cancelled) setShowWelcome(true);
+        } else {
+          seedDemoIfNeeded();
+        }
         seedDemoExtrasIfNeeded();
         seedDemoExtrasV4IfNeeded();
         seedDemoExtrasV5IfNeeded();
@@ -529,6 +564,11 @@ export default function App() {
             onSaved={() => bump()}
           />
           <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
+          <WelcomeWizard
+            open={showWelcome && ready && !error}
+            onClose={() => setShowWelcome(false)}
+            onDone={finishWelcome}
+          />
         </AppCtx.Provider>
       </AntApp>
     </ConfigProvider>

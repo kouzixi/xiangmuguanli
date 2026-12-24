@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Input, Modal, Popconfirm, Radio, Row, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
+  DeleteOutlined,
   DownloadOutlined,
   FolderOpenOutlined,
   ImportOutlined,
@@ -13,6 +14,7 @@ import { useApp } from '../app-context';
 import { exportBackup, exportBytes, importBackup, replaceWithBackupBytes, schemaVersion } from '../db/database';
 import { getLocalState, setLocalState } from '../db/repo';
 import {
+  cleanupSampleData,
   detectSampleData,
   findDuplicateProject,
   importProjectPackage,
@@ -280,6 +282,50 @@ export default function SettingsPage() {
     }
   };
 
+  const runCleanupSampleData = () => {
+    let det: ReturnType<typeof detectSampleData>;
+    try {
+      det = detectSampleData();
+    } catch (e) {
+      message.error('检测示例数据失败：' + (e instanceof Error ? e.message : String(e)));
+      return;
+    }
+    if (!det.hasAny) {
+      message.info('本机没有检测到示例数据');
+      return;
+    }
+    const projNames = det.projects.map((p) => p.name);
+    const otherCount = det.libraryItems.length + det.contacts.length + det.organizations.length + det.people.length;
+    modal.confirm({
+      title: '清理示例数据',
+      width: 520,
+      content: (
+        <div style={{ fontSize: 13, lineHeight: 1.8 }}>
+          <div>
+            检测到 <b>{det.projects.length}</b> 个示例项目：
+            {projNames.length ? projNames.map((n) => `「${n}」`).join('、') : '（无）'}
+          </div>
+          <div>
+            以及 <b>{otherCount}</b> 条示例资料/联系人/单位/人员。
+          </div>
+          <div style={{ marginTop: 8, color: 'var(--muted, #6b7280)' }}>清理后进回收站，可恢复。</div>
+        </div>
+      ),
+      okText: '清理',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: () => {
+        try {
+          const info = cleanupSampleData();
+          bump();
+          message.success(`已清理 ${info.total} 项示例数据`);
+        } catch (e) {
+          message.error('清理示例数据失败：' + (e instanceof Error ? e.message : String(e)));
+        }
+      },
+    });
+  };
+
   const columns: ColumnsType<BackupFileInfo> = [
     {
       title: '备份文件',
@@ -417,6 +463,9 @@ export default function SettingsPage() {
               <Space wrap>
                 <Button icon={<ImportOutlined />} disabled={!isElectron} onClick={() => void pickProjectPackage()}>
                   导入项目包…
+                </Button>
+                <Button danger icon={<DeleteOutlined />} onClick={runCleanupSampleData}>
+                  清理示例数据…
                 </Button>
               </Space>
               <div className="cv-muted" style={{ fontSize: 12, marginTop: 4 }}>
