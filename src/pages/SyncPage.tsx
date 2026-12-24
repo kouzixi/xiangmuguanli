@@ -52,6 +52,7 @@ import { exportBackup, importBackup, schemaVersion } from '../db/database';
 import { cleanupSampleData, detectSampleData } from '../db/projectPackage';
 import {
   clearRecentChanges,
+  enqueueAllRowsForSync,
   getSyncStatus,
   listRecentChanges,
   parseConnectCode,
@@ -657,6 +658,28 @@ export default function SyncPage() {
               <Tooltip title="仅把本机改动上传到服务器，不拉取远端改动">
                 <Button icon={<CloudUploadOutlined />} disabled={syncBusy} onClick={() => void runSync(true)}>
                   仅上传
+                </Button>
+              </Tooltip>
+              <Tooltip title="把本机项目、人员、资料库、联系人等全部历史记录重新登记为待上传，适合换服务器后对方看不到历史数据时使用">
+                <Button
+                  icon={<CloudUploadOutlined />}
+                  disabled={syncBusy}
+                  onClick={() => {
+                    modal.confirm({
+                      title: '全量补传本机数据？',
+                      content:
+                        '会把本机所有可同步记录（项目、人员、资料库、联系人、知识库等）重新加入待上传队列并推送到当前服务器，随后自动上传资料实体文件。用于换服务器或对方缺少历史数据时补传。',
+                      okText: '开始全量补传',
+                      cancelText: '取消',
+                      onOk: async () => {
+                        const r = enqueueAllRowsForSync();
+                        message.info(`已登记 ${r.total} 条本机记录，开始上传…`);
+                        await runSync(false);
+                      },
+                    });
+                  }}
+                >
+                  全量补传本机数据
                 </Button>
               </Tooltip>
             </Space>

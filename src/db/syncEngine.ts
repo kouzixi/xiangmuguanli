@@ -234,6 +234,27 @@ export function setSyncConfig(patch: { serverUrl?: string; token?: string; autoS
   if (patch.shareUnc !== undefined) setLocalState(LS.shareUnc, String(patch.shareUnc || '').trim());
 }
 
+/** 把本机所有可同步业务表的现有行全部登记进待上传队列（换服务器 / 补传历史数据时用） */
+export function enqueueAllRowsForSync(): { total: number; byTable: Record<string, number> } {
+  const byTable: Record<string, number> = {};
+  let total = 0;
+  const ts = nowIso();
+  for (const def of SYNC_TABLE_DEFS) {
+    try {
+      const rows = all<Record<string, unknown>>(`SELECT ${def.pk} AS pk FROM ${def.name}`);
+      for (const r of rows) {
+        if (r.pk === null || r.pk === undefined) continue;
+        run('INSERT OR REPLACE INTO sync_outbox (tbl, row_id, changed_at) VALUES (?,?,?)', [def.name, String(r.pk), ts]);
+        byTable[def.name] = (byTable[def.name] || 0) + 1;
+        total++;
+      }
+    } catch (e) {
+      console.error('[sync] enqueue all rows failed', def.name, e);
+    }
+  }
+  return { total, byTable };
+}
+
 export function isSyncConfigured(): boolean {
   const c = getSyncConfig();
   return !!c.serverUrl && !!c.token;
