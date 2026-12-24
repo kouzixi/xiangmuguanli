@@ -96,8 +96,8 @@ export default function ProjectFormModal({ open, project, defaultParentId, onClo
       destroyOnClose={false}
     >
       <Form form={form} layout="vertical" requiredMark="optional">
-        <Form.Item name="owner_unit" label="项目单位">
-          <Input placeholder="例如：中交第三航务工程局" />
+        <Form.Item name="owner_unit" label="项目单位（我自己的单位）">
+          <Input placeholder="例如：中交公规院" />
         </Form.Item>
         <Form.Item name="name" label="项目名称" rules={[{ required: true, message: '请填写项目名称' }]}>
           <Input placeholder="例如：滨江片区控制性详细规划" />
@@ -106,8 +106,8 @@ export default function ProjectFormModal({ open, project, defaultParentId, onClo
           <Form.Item name="code" label="项目编号">
             <Input placeholder="例如：XQ-2025-001" />
           </Form.Item>
-          <Form.Item name="client" label="客户 / 业主单位">
-            <Input placeholder="业主单位名称" />
+          <Form.Item name="client" label="业主单位（客户）">
+            <Input placeholder="业主单位名称（仅登记，不在标题上显示）" />
           </Form.Item>
         </div>
         <Form.Item name="address" label="项目地址">

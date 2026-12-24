@@ -120,7 +120,7 @@ export default function ProjectsPage() {
                   </div>
 
                   <div className="proj-card-meta">
-                    {p.code ?? '未编号'} · 客户：{p.client ?? '未填写'}
+                    {p.code ?? '未编号'}
                   </div>
 
                   <div className="proj-card-tags">

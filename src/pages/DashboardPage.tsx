@@ -185,7 +185,7 @@ export default function DashboardPage() {
                         {p.parent_name && <Tag color="purple" className="ml6">子项目</Tag>}
                       </div>
                       <div className="recent-meta">
-                        {p.code ?? '未编号'} · 客户：{p.client ?? '未填写'} · {p.stage_name ?? '未设阶段'} · 负责人 {p.owner_name ?? '未指定'}
+                        {p.code ?? '未编号'} · {p.stage_name ?? '未设阶段'} · 负责人 {p.owner_name ?? '未指定'}
                       </div>
                     </div>
                     <div className="recent-progress">
