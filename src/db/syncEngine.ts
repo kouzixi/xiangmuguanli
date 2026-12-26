@@ -42,10 +42,15 @@ export const SYNC_TABLE_DEFS: SyncTableDef[] = [
   { name: 'deliveries', pk: 'id' },
   { name: 'delivery_items', pk: 'id' },
   { name: 'web_links', pk: 'id' },
+  { name: 'project_activities', pk: 'id' },
   { name: 'app_settings', pk: 'key' },
 ];
 
 const TABLE_MAP = new Map(SYNC_TABLE_DEFS.map((t) => [t.name, t]));
+
+/** 客户端同步协议版本（与服务端 electron/sync.cjs 保持一致） */
+export const SYNC_PROTOCOL = 2;
+const SYNC_HEADERS = { 'X-Sync-Protocol': String(SYNC_PROTOCOL) };
 
 const LS = {
   serverUrl: 'sync_server_url',
@@ -107,6 +112,7 @@ export const SYNC_TABLE_LABEL: Record<string, string> = {
   deliveries: '交付',
   web_links: '网址',
   canvas_notes: '画布备注',
+  project_activities: '项目动态',
   stages: '阶段',
 };
 
@@ -270,12 +276,23 @@ export async function testSyncConnection(
   if (!url) return { ok: false, error: '请填写服务器地址' };
   if (!token) return { ok: false, error: '请填写同步令牌' };
   try {
-    const res = await desktop.syncRequest({ url, method: 'GET', path: '/api/health', token, timeoutMs: 8000 });
+    const res = await desktop.syncRequest({
+      url,
+      method: 'GET',
+      path: '/api/health',
+      token,
+      headers: SYNC_HEADERS,
+      timeoutMs: 8000,
+    });
     if (!res.ok) return { ok: false, error: res.error || '无法连接服务器' };
     if (res.status === 401) return { ok: false, error: '同步令牌不正确' };
     if (res.status !== 200) return { ok: false, error: `服务器返回错误（${res.status}）` };
-    const data = (res.data || {}) as { ok?: boolean; app?: string; seq?: number; name?: string };
+    const data = (res.data || {}) as { ok?: boolean; app?: string; seq?: number; name?: string; protocol?: number };
     if (!data.ok || data.app !== 'xjjt-sync') return { ok: false, error: '该地址不是本软件的同步服务端' };
+    const srvProto = Number(data.protocol) || 1;
+    if (srvProto > SYNC_PROTOCOL) {
+      return { ok: false, error: `服务器协议版本（${srvProto}）高于本机客户端（${SYNC_PROTOCOL}），请先升级本机软件` };
+    }
     return { ok: true, seq: Number(data.seq) || 0, name: data.name || '' };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
@@ -311,6 +328,13 @@ async function localDeviceName(): Promise<string> {
 async function pushOutbox(cfg: SyncConfig): Promise<number> {
   let pushed = 0;
   const deviceName = await localDeviceName();
+  if (deviceName) {
+    try {
+      if (getLocalState('sync_device_name') !== deviceName) setLocalState('sync_device_name', deviceName);
+    } catch {
+      /* ignore */
+    }
+  }
   const maxBatches = 80;
   for (let b = 0; b < maxBatches; b++) {
     const rows = all<{ tbl: string; row_id: string; changed_at: string }>(
@@ -361,12 +385,13 @@ async function pushOutbox(cfg: SyncConfig): Promise<number> {
         changes: batch.map((c) => ({ tbl: c.tbl, rowId: c.rowId, payload: c.payload })),
       },
       // 非 ASCII 设备名做 encodeURIComponent，服务端解码；同时 body 里也带一份
-      headers: deviceName ? { 'X-Device-Name': encodeURIComponent(deviceName) } : undefined,
+      headers: deviceName ? { ...SYNC_HEADERS, 'X-Device-Name': encodeURIComponent(deviceName) } : SYNC_HEADERS,
       timeoutMs: 60000,
     });
     if (!res.ok) throw new Error(res.error || '连接同步服务器失败');
     if (res.status === 401) throw new Error('同步令牌不正确');
     const data = (res.data || {}) as { ok?: boolean; error?: string };
+    if (res.status === 426) throw new Error(data.error || '客户端版本过旧，请升级后再同步');
     if (res.status !== 200 || !data.ok) throw new Error(data.error || `服务器返回错误（${res.status}）`);
 
     // 只删除发送期间没有被再次修改的 outbox 记录
@@ -432,7 +457,10 @@ function changeTitle(payload: Record<string, unknown>): string {
 }
 
 /** 把一批远端变更写入本地数据库（单事务） */
-function applyRemoteChanges(list: RemoteChange[]): { applied: number; conflicts: number; skipped: number } {
+function applyRemoteChanges(
+  list: RemoteChange[],
+  opts: { preferRemote?: boolean } = {},
+): { applied: number; conflicts: number; skipped: number } {
   let applied = 0;
   let conflicts = 0;
   let skipped = 0;
@@ -463,13 +491,16 @@ function applyRemoteChanges(list: RemoteChange[]): { applied: number; conflicts:
       const incomingUpdated = String(payload.updated_at ?? '');
       const local = get<{ updated_at?: string }>(`SELECT updated_at FROM ${def.name} WHERE ${def.pk} = ?`, [pkVal]);
       const localUpdated = String(local?.updated_at ?? '');
+      // 首次同步时，阶段、默认设置等基础数据以服务器为准，避免新装电脑的默认值盖掉团队改过的配置
+      const baseTable = ch.tbl === 'stages' || ch.tbl === 'app_settings';
+      const forceRemote = !!opts.preferRemote && baseTable;
       if (local && localUpdated && incomingUpdated) {
         if (localUpdated === incomingUpdated) {
           // 自己推上去又拉回来的回声 / 已同步过
           skipped++;
           continue;
         }
-        if (localUpdated > incomingUpdated) {
+        if (localUpdated > incomingUpdated && !forceRemote) {
           // 本地版本更新：保留本地，不覆盖
           conflicts++;
           skipped++;
@@ -515,6 +546,8 @@ function applyRemoteChanges(list: RemoteChange[]): { applied: number; conflicts:
       }
       // 触发器的 WHEN 已执行完毕，登记可以清掉
       runNoPersist('DELETE FROM sync_incoming WHERE tbl = ? AND row_id = ?', [def.name, pkVal]);
+      // 远端版本已覆盖本地，撤销该行本地待上传（避免把被覆盖的旧本地值又推回服务器）
+      runNoPersist('DELETE FROM sync_outbox WHERE tbl = ? AND row_id = ?', [def.name, pkVal]);
       applied++;
       // 记一笔「最近变更」（谁、何时、改了什么）：本机独有，不参与同步
       try {
@@ -565,7 +598,10 @@ function applyRemoteChanges(list: RemoteChange[]): { applied: number; conflicts:
 }
 
 /** 拉取服务端增量 */
-async function pullRemote(cfg: SyncConfig): Promise<{ pulled: number; conflicts: number; skipped: number; cursor: number }> {
+async function pullRemote(
+  cfg: SyncConfig,
+  opts: { preferRemote?: boolean } = {},
+): Promise<{ pulled: number; conflicts: number; skipped: number; cursor: number }> {
   let cursor = getSyncStatus().cursor;
   let pulled = 0;
   let conflicts = 0;
@@ -576,10 +612,15 @@ async function pullRemote(cfg: SyncConfig): Promise<{ pulled: number; conflicts:
       method: 'GET',
       path: `/api/sync/pull?cursor=${cursor}&limit=300&deviceId=${encodeURIComponent(cfg.deviceId)}`,
       token: cfg.token,
+      headers: SYNC_HEADERS,
       timeoutMs: 60000,
     });
     if (!res.ok) throw new Error(res.error || '连接同步服务器失败');
     if (res.status === 401) throw new Error('同步令牌不正确');
+    if (res.status === 426) {
+      const raw = res.data && typeof res.data === 'object' ? (res.data as { error?: string }).error : '';
+      throw new Error(String(raw || '客户端版本过旧，请升级后再同步'));
+    }
     const data = (res.data || {}) as {
       ok?: boolean;
       error?: string;
@@ -598,7 +639,7 @@ async function pullRemote(cfg: SyncConfig): Promise<{ pulled: number; conflicts:
       }
       break;
     }
-    const r = applyRemoteChanges(list);
+    const r = applyRemoteChanges(list, opts);
     pulled += r.applied;
     conflicts += r.conflicts;
     skipped += r.skipped;
@@ -646,13 +687,16 @@ async function doSync(opts: { pushOnly?: boolean; pullOnly?: boolean } = {}): Pr
   let conflicts = 0;
   let skipped = 0;
   try {
-    if (!opts.pullOnly) pushed = await pushOutbox(cfg);
+    // 先拉后推：新电脑 / 首次连接先把服务器数据拉下来，避免本机默认数据或旧数据先盖掉服务器
+    const st0 = getSyncStatus();
+    const firstSync = !st0.lastAt && st0.cursor === 0;
     if (!opts.pushOnly) {
-      const r = await pullRemote(cfg);
+      const r = await pullRemote(cfg, { preferRemote: firstSync });
       pulled = r.pulled;
       conflicts = r.conflicts;
       skipped = r.skipped;
     }
+    if (!opts.pullOnly) pushed = await pushOutbox(cfg);
     const cursor = getSyncStatus().cursor;
     const res: SyncResult = { ok: true, pushed, pulled, conflicts, skipped, cursor, finishedAt: nowIso() };
     writeSyncMeta('', res);

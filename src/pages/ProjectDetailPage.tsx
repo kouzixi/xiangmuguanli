@@ -9,6 +9,7 @@ import {
   ContactsOutlined,
   DeleteOutlined,
   EditOutlined,
+  HistoryOutlined,
   PushpinFilled,
   PushpinOutlined,
   SendOutlined,
@@ -26,6 +27,7 @@ import LibraryRefsTab from './project/LibraryRefsTab';
 import ContactsTab from './project/ContactsTab';
 import ReviewsTab from './project/ReviewsTab';
 import DeliveriesTab from './project/DeliveriesTab';
+import ProjectActivityDrawer from '../components/ProjectActivityDrawer';
 
 interface Props {
   projectId: string;
@@ -41,6 +43,7 @@ export default function ProjectDetailPage({ projectId, initialTab, initialNodeKe
   const { message, modal } = App.useApp();
   const project = useMemo(() => getProject(projectId), [projectId, rev]);
   const [tab, setTab] = useState(initialTab && TABS.includes(initialTab) ? initialTab : 'overview');
+  const [activityOpen, setActivityOpen] = useState(false);
 
   if (!project) {
     return (
@@ -108,6 +111,9 @@ export default function ProjectDetailPage({ projectId, initialTab, initialNodeKe
           >
             {project.pinned_at ? '取消置顶' : '置顶'}
           </Button>
+          <Button icon={<HistoryOutlined />} onClick={() => setActivityOpen(true)}>
+            动态
+          </Button>
           <Button icon={<EditOutlined />} onClick={() => openEditProject(project.id)}>
             编辑
           </Button>
@@ -116,6 +122,13 @@ export default function ProjectDetailPage({ projectId, initialTab, initialNodeKe
           </Button>
         </Space>
       </div>
+
+      <ProjectActivityDrawer
+        open={activityOpen}
+        projectId={project.id}
+        projectName={project.name}
+        onClose={() => setActivityOpen(false)}
+      />
 
       <Tabs
         className="detail-tabs"

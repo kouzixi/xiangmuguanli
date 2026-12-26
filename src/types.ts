@@ -562,3 +562,17 @@ export interface NearbyTransferHistory {
   updated_at: string;
   finished_at: string | null;
 }
+
+export interface ProjectActivity {
+  id: string;
+  project_id: string;
+  kind: string;
+  title: string;
+  detail: string | null;
+  actor: string | null;
+  ref_type: string | null;
+  ref_id: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}

@@ -47,6 +47,7 @@ import TrashPage from './pages/TrashPage';
 import { trashTotal } from './db/trash';
 import ProjectFormModal from './components/ProjectFormModal';
 import CommandPalette from './components/CommandPalette';
+import TodoReminderHost from './components/TodoReminderHost';
 import WelcomeWizard, { type WelcomeChoiceKind } from './components/WelcomeWizard';
 import { nowIso } from './utils';
 import appIcon from './assets/app-icon.png';
@@ -566,6 +567,7 @@ export default function App() {
       <AntApp>
         <AppCtx.Provider value={ctxValue}>
           {body}
+          <TodoReminderHost />
           <ProjectFormModal
             open={projectModal.open}
             project={editingProject}

@@ -609,4 +609,25 @@ CREATE INDEX IF NOT EXISTS idx_sync_recent_time ON sync_recent_changes(changed_a
 `;
 }
 
-export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6(), v7(), v8(), v9(), v10()];
+// v11：项目动态（项目时间线：谁在何时新增 / 修改 / 交付了什么，可手动补记）
+function v11(): string {
+  const core = `
+CREATE TABLE project_activities (
+  id          TEXT PRIMARY KEY,
+  project_id  TEXT NOT NULL REFERENCES projects(id),
+  kind        TEXT NOT NULL DEFAULT 'manual',
+  title       TEXT NOT NULL,
+  detail      TEXT,
+  actor       TEXT,
+  ref_type    TEXT,
+  ref_id      TEXT,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL,
+  deleted_at  TEXT
+);
+CREATE INDEX idx_project_activities_project ON project_activities(project_id, created_at);
+`;
+  return core + '\n-- 同步触发器（项目动态）\n' + syncTriggers('project_activities');
+}
+
+export const MIGRATIONS: string[] = [v1(), V2_QUICK_NOTES, v3(), v4(), v5(), v6(), v7(), v8(), v9(), v10(), v11()];

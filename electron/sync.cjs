@@ -10,6 +10,7 @@ const crypto = require('node:crypto');
 const { app, dialog, ipcMain } = require('electron');
 
 const APP_TAG = 'xjjt-sync';
+const SYNC_PROTOCOL = 2; // 客户端协议版本：旧客户端连新服务端会被要求升级
 const DEFAULT_PORT = 8787;
 const MAX_PULL_LIMIT = 1000;
 const CHUNK_SIZE = 8 * 1024 * 1024; // 8MB 分片，大文件可断点续传
@@ -362,8 +363,21 @@ async function handleRequest(req, res) {
   }
 
   if (req.method === 'GET' && pathname === '/api/health') {
-    sendJson(res, 200, { ok: true, app: APP_TAG, v: 1, seq, changes: changes.length, name: os.hostname() });
+    sendJson(res, 200, { ok: true, app: APP_TAG, v: 1, protocol: SYNC_PROTOCOL, seq, changes: changes.length, name: os.hostname() });
     return;
+  }
+
+  // 同步协议版本校验：升级后的服务端拒绝过旧客户端写入，避免新旧表结构混写
+  if (req.method === 'POST' && pathname === '/api/sync/push' || req.method === 'GET' && pathname === '/api/sync/pull') {
+    const proto = Number(req.headers['x-sync-protocol'] || 0) || 0;
+    if (proto < SYNC_PROTOCOL) {
+      sendJson(res, 426, {
+        ok: false,
+        protocol: SYNC_PROTOCOL,
+        error: '服务器已升级，本机客户端版本过旧，请先在「同步队列 › 软件更新」里检查更新并安装最新版后再同步',
+      });
+      return;
+    }
   }
 
   if (req.method === 'POST' && pathname === '/api/sync/push') {

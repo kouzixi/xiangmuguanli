@@ -19,6 +19,7 @@ import type {
   OrganizationView,
   OutboxRow,
   Person,
+  ProjectActivity,
   ProjectContactView,
   ProjectFieldDef,
   ProjectLibraryView,
@@ -37,6 +38,83 @@ import type {
   VersionMember,
   WebLink,
 } from '../types';
+
+
+// ============================================================
+// 项目动态（时间线）：谁在何时新增 / 修改 / 交付了什么
+// ============================================================
+function activityActor(): string {
+  try {
+    return getLocalState('sync_device_name') || '本机';
+  } catch {
+    return '本机';
+  }
+}
+
+export function logProjectActivity(
+  projectId: string | null | undefined,
+  kind: string,
+  title: string,
+  detail?: string | null,
+  refType?: string | null,
+  refId?: string | null,
+): void {
+  if (!projectId) return;
+  try {
+    const exists = get<{ id: string }>('SELECT id FROM projects WHERE id = ?', [projectId]);
+    if (!exists) return;
+    const id = uid();
+    const t = nowIso();
+    run(
+      `INSERT INTO project_activities (id, project_id, kind, title, detail, actor, ref_type, ref_id, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      [id, projectId, kind, title, detail ?? null, activityActor(), refType ?? null, refId ?? null, t, t],
+    );
+  } catch (e) {
+    console.error('[activity] log failed', e);
+  }
+}
+
+export function listProjectActivities(projectId: string, limit = 200): ProjectActivity[] {
+  return all<ProjectActivity>(
+    'SELECT * FROM project_activities WHERE project_id = ? AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?',
+    [projectId, Math.max(1, Math.min(1000, Math.floor(Number(limit) || 200)))],
+  );
+}
+
+export function addProjectActivityNote(projectId: string, content: string): void {
+  const text = String(content || '').trim();
+  if (!text) return;
+  logProjectActivity(projectId, 'manual', text);
+}
+
+/** 导出项目动态为按日期分组的纯文本小结 */
+export function buildProjectActivitySummary(projectId: string): string {
+  const p = get<{ name: string; code: string | null }>('SELECT name, code FROM projects WHERE id = ?', [projectId]);
+  const list = listProjectActivities(projectId, 1000);
+  const lines: string[] = [];
+  lines.push(`项目动态小结：${p?.name ?? projectId}${p?.code ? '（' + p.code + '）' : ''}`);
+  lines.push(`导出时间：${nowIso()}`);
+  lines.push('');
+  const byDay = new Map<string, ProjectActivity[]>();
+  for (const a of list) {
+    const day = String(a.created_at || '').slice(0, 10) || '未知日期';
+    const arr = byDay.get(day) || [];
+    arr.push(a);
+    byDay.set(day, arr);
+  }
+  for (const day of [...byDay.keys()].sort((a, b) => (a < b ? 1 : -1))) {
+    lines.push(`【${day}】`);
+    for (const a of byDay.get(day) || []) {
+      const time = String(a.created_at || '').slice(11, 16);
+      const actor = a.actor ? `（${a.actor}）` : '';
+      lines.push(`- ${time} ${a.title}${a.detail ? '：' + a.detail : ''}${actor}`);
+    }
+    lines.push('');
+  }
+  if (!list.length) lines.push('（暂无动态记录）');
+  return lines.join('\n');
+}
 
 function buildPatch(patch: Record<string, unknown>): { sets: string[]; params: Param[] } {
   const sets: string[] = [];
@@ -217,13 +295,42 @@ export function createProject(input: ProjectInput): string {
       t,
     ],
   );
+  logProjectActivity(id, 'project', `创建项目「${input.name}」`);
   return id;
 }
 
 export function updateProject(id: string, patch: Partial<ProjectInput>): void {
+  const before = get<{ name: string }>('SELECT name FROM projects WHERE id = ?', [id]);
   const { sets, params } = buildPatch({ ...patch, updated_at: nowIso() });
   if (!sets.length) return;
   run(`UPDATE projects SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
+  const labels: Record<string, string> = {
+    name: '项目名称',
+    code: '项目编号',
+    owner_unit: '项目单位',
+    client: '业主单位',
+    stage_id: '当前阶段',
+    owner_id: '负责人',
+    deal_status: '项目状态',
+    progress: '进度',
+    note: '项目说明',
+    parent_id: '所属主项目',
+    color: '项目颜色',
+    address: '项目地址',
+    lng: '经度',
+    lat: '纬度',
+    geometry: '项目范围',
+    extra: '自定义字段',
+  };
+  const changed = Object.keys(patch)
+    .filter((k) => k in labels && (patch as Record<string, unknown>)[k] !== undefined)
+    .map((k) => labels[k]);
+  if (changed.length) {
+    logProjectActivity(id, 'project', `修改了项目信息`, changed.join('、'), 'project', id);
+  }
+  if (patch.name && before && before.name !== patch.name) {
+    logProjectActivity(id, 'project', `项目名称改为「${patch.name}」`);
+  }
 }
 
 export function setProjectPinned(id: string, pinned: boolean): void {
@@ -231,9 +338,11 @@ export function setProjectPinned(id: string, pinned: boolean): void {
 }
 
 export function deleteProject(id: string): void {
+  const before = get<{ name: string }>('SELECT name FROM projects WHERE id = ?', [id]);
   const t = nowIso();
   run('UPDATE projects SET deleted_at = ?, updated_at = ? WHERE parent_id = ? AND deleted_at IS NULL', [t, t, id]);
   run('UPDATE projects SET deleted_at = ?, updated_at = ? WHERE id = ?', [t, t, id]);
+  if (before) logProjectActivity(id, 'project', `删除了项目「${before.name}」`);
 }
 
 export function memberList(projectId: string): ProjectMemberView[] {
@@ -372,6 +481,7 @@ export function createTodo(input: TodoInput): string {
       t,
     ],
   );
+  logProjectActivity(input.project_id ?? null, 'todo', `新增待办「${input.title}」`, null, 'todo', id);
   return id;
 }
 
@@ -409,6 +519,10 @@ export function toggleTodo(id: string, done: boolean): void {
     nowIso(),
     id,
   ]);
+  const row = get<{ project_id: string | null; title: string }>('SELECT project_id, title FROM todos WHERE id = ?', [id]);
+  if (row?.project_id) {
+    logProjectActivity(row.project_id, 'todo', done ? `完成待办「${row.title}」` : `重新打开待办「${row.title}」`, null, 'todo', id);
+  }
 }
 
 export function deleteTodo(id: string): void {
@@ -451,11 +565,14 @@ export function todoSummary(): { open: number; done: number; important: number; 
   const today = new Date().toISOString().slice(0, 10);
   const row = get<{ open: number; done: number; important: number; overdue: number }>(
     `SELECT
-       SUM(CASE WHEN done = 0 THEN 1 ELSE 0 END) AS open,
-       SUM(CASE WHEN done = 1 THEN 1 ELSE 0 END) AS done,
-       SUM(CASE WHEN done = 0 AND important = 1 THEN 1 ELSE 0 END) AS important,
-       SUM(CASE WHEN done = 0 AND due_date IS NOT NULL AND due_date < ? THEN 1 ELSE 0 END) AS overdue
-     FROM todos WHERE deleted_at IS NULL`,
+       SUM(CASE WHEN t.done = 0 THEN 1 ELSE 0 END) AS open,
+       SUM(CASE WHEN t.done = 1 THEN 1 ELSE 0 END) AS done,
+       SUM(CASE WHEN t.done = 0 AND t.important = 1 THEN 1 ELSE 0 END) AS important,
+       SUM(CASE WHEN t.done = 0 AND t.due_date IS NOT NULL AND t.due_date < ?
+                 AND (t.project_id IS NULL OR IFNULL(p.deal_status, '') NOT IN ('lost','paused')) THEN 1 ELSE 0 END) AS overdue
+     FROM todos t
+     LEFT JOIN projects p ON p.id = t.project_id AND p.deleted_at IS NULL
+     WHERE t.deleted_at IS NULL`,
     [today],
   );
   return {
@@ -464,6 +581,30 @@ export function todoSummary(): { open: number; done: number; important: number; 
     important: Number(row?.important ?? 0),
     overdue: Number(row?.overdue ?? 0),
   };
+}
+
+export interface ReminderTodo {
+  id: string;
+  title: string;
+  due_date: string;
+  project_id: string | null;
+  project_name: string | null;
+}
+
+/** 到期待办提醒：未完成、截止日期 <= 今天、且属于进行中项目（跟踪中/实施中）或个人待办；已暂停/已完结项目的旧待办不提醒 */
+export function listDueReminderTodos(): ReminderTodo[] {
+  const today = new Date().toISOString().slice(0, 10);
+  return all<ReminderTodo>(
+    `SELECT t.id, t.title, t.due_date, t.project_id, p.name AS project_name
+     FROM todos t
+     LEFT JOIN projects p ON p.id = t.project_id AND p.deleted_at IS NULL
+     WHERE t.deleted_at IS NULL AND t.done = 0
+       AND t.due_date IS NOT NULL AND t.due_date <= ?
+       AND (t.project_id IS NULL OR IFNULL(p.deal_status, '') NOT IN ('lost','paused'))
+     ORDER BY t.due_date ASC, t.important DESC, t.created_at ASC
+     LIMIT 50`,
+    [today],
+  );
 }
 
 // ============================================================
@@ -559,6 +700,7 @@ export function addFileRef(projectId: string, topicId: string | null, input: Fil
       t,
     ],
   );
+  logProjectActivity(projectId, 'file', `${input.is_dir ? '添加了文件夹' : '添加了资料'}「${input.name}」`, null, 'file_ref', id);
   return id;
 }
 
@@ -613,8 +755,10 @@ export function setTopicNumbered(id: string, numbered: boolean): void {
 }
 
 export function deleteFileRef(id: string): void {
+  const before = get<{ project_id: string; name: string }>('SELECT project_id, name FROM file_refs WHERE id = ?', [id]);
   const t = nowIso();
   run('UPDATE file_refs SET deleted_at = ?, updated_at = ? WHERE id = ?', [t, t, id]);
+  if (before) logProjectActivity(before.project_id, 'file', `删除了资料「${before.name}」`, null, 'file_ref', id);
   // 全文索引是本机缓存，可重建；待办上的 file_ref_id 保留（回收站恢复文件后关联自动恢复）
   run('DELETE FROM file_texts WHERE ref_id = ?', [id]);
 }
@@ -2001,6 +2145,7 @@ export function createReview(projectId: string, input: ReviewInput): string {
       t,
     ],
   );
+  logProjectActivity(projectId, 'review', `新增审查「${input.level}」`, null, 'review', id);
   return id;
 }
 
@@ -2104,6 +2249,7 @@ export function createDelivery(projectId: string, input: DeliveryInput): string 
       t,
     ],
   );
+  logProjectActivity(projectId, 'delivery', `新增交付「${input.title}」`, input.recipients?.length ? `交付给：${input.recipients.join('、')}` : null, 'delivery', id);
   return id;
 }
 

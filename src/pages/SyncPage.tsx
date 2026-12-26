@@ -381,6 +381,22 @@ export default function SyncPage() {
     }
   };
 
+  /** 连接到一台全新的空服务器时，提示是否把本机全部数据补传上去 */
+  const promptEmptyServer = (seq?: number) => {
+    if (Number(seq || 0) > 0) return;
+    modal.confirm({
+      title: '这台服务器还是空的',
+      content: '是否把本机现有的项目、人员、资料库、联系人等全部数据上传到这台服务器？如果这是团队已有的服务器，请点「暂不上传」，先同步服务器数据。',
+      okText: '全量上传本机数据',
+      cancelText: '暂不上传',
+      onOk: async () => {
+        const r = enqueueAllRowsForSync();
+        message.info(`已登记 ${r.total} 条本机记录，开始上传…`);
+        await runSync(false);
+      },
+    });
+  };
+
   /** 粘贴连接码 → 解析 → 写入配置 → 测试连接 */
   const applyConnectCode = async (raw: string) => {
     const parsed = parseConnectCode(raw);
@@ -406,6 +422,7 @@ export default function SyncPage() {
       if (r.ok) {
         message.success('已连接到 ' + (parsed.name || parsed.host));
         await maybeCleanupSamples();
+        promptEmptyServer(r.seq);
       } else {
         message.error(r.error || '连接失败');
       }
@@ -434,6 +451,7 @@ export default function SyncPage() {
     if (r.ok) {
       message.success(`连接成功${r.name ? '（' + r.name + '）' : ''}，服务器当前 seq ${r.seq ?? 0}`);
       await maybeCleanupSamples();
+      promptEmptyServer(r.seq);
     } else message.error(r.error || '连接失败');
   };
 
