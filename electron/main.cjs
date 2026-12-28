@@ -745,6 +745,15 @@ function deskRead() {
   meta.items = Array.isArray(meta.items) ? meta.items.filter((x) => x && x.id && x.name && x.relPath) : [];
   meta.watchDirs = Array.isArray(meta.watchDirs) ? meta.watchDirs.filter((x) => typeof x === 'string' && x.trim()) : [];
   meta.autoCollect = !!meta.autoCollect;
+  if (!meta.uploadToken) {
+    meta.uploadToken = crypto.randomBytes(12).toString('hex');
+    try {
+      ensureDir(deskDir());
+      fs.writeFileSync(deskMetaFile(), JSON.stringify(meta, null, 2), 'utf8');
+    } catch {
+      /* ignore */
+    }
+  }
   return meta;
 }
 function deskSave(meta) {
@@ -913,6 +922,237 @@ function deskStartWatch() {
       console.error('[desk] poll failed', e);
     }
   }, 4000);
+}
+
+
+// ---------- 案头：自动识别微信 / QQ 收件文件夹 ----------
+function deskDetectWechatQqDirs() {
+  const found = [];
+  const seen = new Set();
+  const add = (p, label, appKind) => {
+    try {
+      const norm = path.resolve(p);
+      if (seen.has(norm.toLowerCase())) return;
+      if (!fs.existsSync(norm) || !fs.statSync(norm).isDirectory()) return;
+      seen.add(norm.toLowerCase());
+      found.push({ path: norm, label, app: appKind });
+    } catch {
+      /* ignore */
+    }
+  };
+  const listSubdirs = (root) => {
+    try {
+      return fs.readdirSync(root, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => path.join(root, d.name));
+    } catch {
+      return [];
+    }
+  };
+  const docBases = [];
+  const pushBase = (p) => {
+    try {
+      if (p && fs.existsSync(p) && !docBases.includes(p)) docBases.push(p);
+    } catch {
+      /* ignore */
+    }
+  };
+  pushBase(app.getPath('documents'));
+  pushBase(path.join(os.homedir(), 'Documents'));
+  pushBase(path.join(os.homedir(), '文档'));
+  pushBase(path.join(os.homedir(), 'OneDrive', 'Documents'));
+  pushBase(path.join(os.homedir(), 'OneDrive', '文档'));
+  // 微信 3.x / 4.x、QQ 经典版与 NT 版默认目录
+  for (const base of docBases) {
+    for (const dir of listSubdirs(path.join(base, 'WeChat Files'))) {
+      add(path.join(dir, 'FileStorage', 'File'), '微信收件文件夹', 'wechat');
+    }
+    for (const dir of listSubdirs(path.join(base, 'xwechat_files'))) {
+      add(path.join(dir, 'msg', 'file'), '微信收件文件夹', 'wechat');
+    }
+    for (const dir of listSubdirs(path.join(base, 'Tencent Files'))) {
+      add(path.join(dir, 'FileRecv'), 'QQ 收件文件夹', 'qq');
+    }
+  }
+  // 有些微信/QQ 会把存储位置改到其他盘根目录，扫一下常见位置
+  for (let i = 68; i <= 90; i++) {
+    const drive = String.fromCharCode(i) + ':\\';
+    try {
+      if (!fs.existsSync(drive)) continue;
+    } catch {
+      continue;
+    }
+    for (const folder of ['WeChat Files', 'xwechat_files', 'Tencent Files']) {
+      const root = path.join(drive, folder);
+      if (!fs.existsSync(root)) continue;
+      if (folder === 'Tencent Files') {
+        for (const dir of listSubdirs(root)) add(path.join(dir, 'FileRecv'), 'QQ 收件文件夹', 'qq');
+      } else if (folder === 'WeChat Files') {
+        for (const dir of listSubdirs(root)) add(path.join(dir, 'FileStorage', 'File'), '微信收件文件夹', 'wechat');
+      } else {
+        for (const dir of listSubdirs(root)) add(path.join(dir, 'msg', 'file'), '微信收件文件夹', 'wechat');
+      }
+    }
+  }
+  return found;
+}
+
+// ---------- 案头：手机扫码上传（局域网 HTTP，无需装 App） ----------
+let deskUploadServer = null;
+let deskUploadPort = 0;
+const DESK_UPLOAD_PORT = 47822;
+const DESK_UPLOAD_MAX = 2 * 1024 * 1024 * 1024;
+
+function deskLanIps() {
+  const out = [];
+  try {
+    const nics = os.networkInterfaces();
+    for (const key of Object.keys(nics)) {
+      for (const ni of nics[key] || []) {
+        if (ni && ni.family === 'IPv4' && !ni.internal) out.push(ni.address);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  return out;
+}
+function deskPhoneInfo(meta) {
+  const ips = deskLanIps();
+  const token = meta.uploadToken;
+  const urls = ips.map((ip) => `http://${ip}:${deskUploadPort || DESK_UPLOAD_PORT}/u/${token}`);
+  return { ok: true, running: !!deskUploadServer, port: deskUploadPort || DESK_UPLOAD_PORT, token, urls };
+}
+function deskUploadHtml(token) {
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>传到案头</title><style>
+body{font-family:-apple-system,'Microsoft YaHei',sans-serif;background:#f5f7fb;margin:0;padding:24px;color:#0f172a}
+.card{max-width:520px;margin:0 auto;background:#fff;border-radius:16px;padding:22px;box-shadow:0 10px 30px rgba(15,23,42,.08)}
+h1{font-size:20px;margin:0 0 6px}.sub{color:#64748b;font-size:13px;margin-bottom:18px}
+.pick{display:block;border:1.5px dashed #93c5fd;border-radius:12px;padding:28px 16px;text-align:center;background:#eff6ff;color:#2563eb;font-weight:600}
+input[type=file]{display:none}.file{display:none}.btn{display:block;width:100%;margin-top:14px;padding:12px;border:0;border-radius:10px;background:#2563eb;color:#fff;font-size:15px;font-weight:600}
+.btn:disabled{opacity:.5}.item{margin-top:10px;padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;font-size:13px}
+.ok{color:#16a34a}.err{color:#dc2626}.muted{color:#64748b;font-size:12px}
+</style></head><body><div class="card">
+<h1>传到「${'厦金大桥测控中心'}」案头</h1>
+<div class="sub">选照片或文件，直接传到电脑的案头里；手机和电脑要在同一个 WiFi 下。</div>
+<label class="pick" for="f">点击选择照片 / 文件</label>
+<input id="f" type="file" multiple>
+<button class="btn" id="go" disabled>开始上传</button>
+<div id="list"></div>
+<div class="muted" style="margin-top:14px">上传完成后，文件会出现在电脑软件的「案头」里，可以在那里再放进项目。</div>
+</div><script>
+var token=${JSON.stringify(token)};
+var input=document.getElementById('f'),go=document.getElementById('go'),list=document.getElementById('list');
+input.onchange=function(){go.disabled=!input.files.length};
+go.onclick=function(){
+  var files=Array.prototype.slice.call(input.files); if(!files.length) return;
+  go.disabled=true;
+  var i=0;
+  function next(){
+    if(i>=files.length){go.textContent='全部上传完成';return;}
+    var f=files[i++];
+    var row=document.createElement('div');row.className='item';row.textContent=f.name+' · 上传中…';list.appendChild(row);
+    fetch('/u/'+token+'/post?name='+encodeURIComponent(f.name),{method:'POST',body:f}).then(function(r){return r.json()}).then(function(d){
+      if(d&&d.ok){row.innerHTML='<span class="ok">✓</span> '+f.name+' <span class="muted">'+((f.size/1048576).toFixed(1))+' MB</span>';}
+      else{row.innerHTML='<span class="err">✗</span> '+f.name+'：'+((d&&d.error)||'上传失败')+'<br><span class="muted">若是同名文件可能已存在，可改名后再传</span>';}
+      next();
+    }).catch(function(e){row.innerHTML='<span class="err">✗</span> '+f.name+'：'+e;next();});
+  }
+  next();
+};
+</script></body></html>`;
+}
+function deskStartUploadServer() {
+  if (deskUploadServer) return;
+  const http = require('node:http');
+  deskUploadServer = http.createServer((req, res) => {
+    try {
+      const u = new URL(req.url || '/', 'http://localhost');
+      const token = deskRead().uploadToken;
+      const m = u.pathname.match(/^\/u\/([a-f0-9]+)(\/post)?$/);
+      if (!m || m[1] !== token) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('链接已失效');
+        return;
+      }
+      if (!m[2] && req.method === 'GET') {
+        const html = Buffer.from(deskUploadHtml(token), 'utf8');
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': html.length });
+        res.end(html);
+        return;
+      }
+      if (m[2] && req.method === 'POST') {
+        const name = deskSafeName(u.searchParams.get('name') || '未命名文件');
+        const tmpDir = path.join(deskDir(), '.incoming');
+        ensureDir(tmpDir);
+        const tmpFile = path.join(tmpDir, crypto.randomUUID() + '.part');
+        const out = fs.createWriteStream(tmpFile);
+        let total = 0;
+        let aborted = false;
+        req.on('data', (c) => {
+          total += c.length;
+          if (total > DESK_UPLOAD_MAX) {
+            aborted = true;
+            req.destroy();
+            out.destroy();
+            try { fs.rmSync(tmpFile, { force: true }); } catch {}
+            if (!res.headersSent) {
+              res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
+              res.end(JSON.stringify({ ok: false, error: '文件超过 2GB' }));
+            }
+          }
+        });
+        req.pipe(out);
+        out.on('finish', () => {
+          if (aborted) return;
+          try {
+            const meta = deskRead();
+            const id = crypto.randomUUID();
+            const dir = path.join(deskFilesDir(), id);
+            ensureDir(dir);
+            const dest = path.join(dir, name);
+            fs.copyFileSync(tmpFile, dest);
+            const st = fs.statSync(dest);
+            const now = new Date().toISOString();
+            meta.items.unshift({ id, name, relPath: `files/${id}/${name}`, size: st.size, source: 'phone', sourceLabel: '手机传的', note: '', createdAt: now, updatedAt: now });
+            deskSave(meta);
+            try { fs.rmSync(tmpFile, { force: true }); } catch {}
+            deskNotify();
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: true, id, name, size: st.size }));
+          } catch (e) {
+            try { fs.rmSync(tmpFile, { force: true }); } catch {}
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: String(e && e.message ? e.message : e) }));
+          }
+        });
+        out.on('error', () => {
+          try { fs.rmSync(tmpFile, { force: true }); } catch {}
+          if (!res.headersSent) {
+            res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: '写入失败' }));
+          }
+        });
+        return;
+      }
+      res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('不支持');
+    } catch (e) {
+      try {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end('服务器错误');
+      } catch {
+        /* ignore */
+      }
+    }
+  });
+  deskUploadServer.on('error', (e) => {
+    console.error('[desk] upload server error', e);
+    deskUploadServer = null;
+    deskUploadPort = 0;
+  });
+  deskUploadServer.listen(DESK_UPLOAD_PORT, '0.0.0.0', () => {
+    deskUploadPort = DESK_UPLOAD_PORT;
+  });
 }
 
 function registerIpc() {
@@ -1435,6 +1675,49 @@ function registerIpc() {
       return { ok: false, error: String(e && e.message ? e.message : e) };
     }
   });
+
+  ipcMain.handle('desk:addPaths', (_e, paths) => {
+    try {
+      const list = Array.isArray(paths) ? paths : [];
+      let added = 0;
+      for (const src of list) {
+        try {
+          if (typeof src !== 'string' || !src) continue;
+          if (!fs.existsSync(src) || !fs.statSync(src).isFile()) continue;
+          deskCopyInto(path.basename(src), src, 'manual', '自己放的');
+          added++;
+        } catch (e) {
+          console.error('[desk] add path failed', src, e);
+        }
+      }
+      if (added) deskNotify();
+      return { ...deskPublicState(deskRead()), added };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  });
+  ipcMain.handle('desk:autoDetectWatchDirs', () => {
+    try {
+      const meta = deskRead();
+      const found = deskDetectWechatQqDirs();
+      const set = new Set(meta.watchDirs);
+      for (const f of found) set.add(f.path);
+      meta.watchDirs = [...set];
+      deskSave(meta);
+      deskStartWatch();
+      return { ...deskPublicState(meta), detected: found };
+    } catch (e) {
+      return { ...deskPublicState(deskRead()), detected: [] };
+    }
+  });
+  ipcMain.handle('desk:phoneInfo', () => {
+    try {
+      deskStartUploadServer();
+      return deskPhoneInfo(deskRead());
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e), running: false, urls: [], port: 0, token: '' };
+    }
+  });
   ipcMain.handle('desk:remove', (_e, id) => {
     const meta = deskRead();
     const it = meta.items.find((x) => x.id === String(id));
@@ -1723,8 +2006,9 @@ if (!gotLock) {
     }
     try {
       deskStartWatch();
+      deskStartUploadServer();
     } catch (e) {
-      console.error('[main] desk watch failed', e);
+      console.error('[main] desk init failed', e);
     }
     createWindow();
     app.on('activate', () => {

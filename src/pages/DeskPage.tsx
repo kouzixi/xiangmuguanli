@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   App,
   Button,
@@ -19,6 +19,7 @@ import {
   DeleteOutlined,
   FileAddOutlined,
   FolderOpenOutlined,
+  MobileOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
@@ -49,6 +50,11 @@ export default function DeskPage() {
   const [placeTopic, setPlaceTopic] = useState<string | null>(null);
   const [noteItem, setNoteItem] = useState<DeskItem | null>(null);
   const [noteText, setNoteText] = useState('');
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [phoneUrls, setPhoneUrls] = useState<string[]>([]);
+  const [phoneQr, setPhoneQr] = useState('');
+  const [dragOver, setDragOver] = useState(false);
+  const autoDetectTried = useRef(false);
 
   const projects = useMemo(() => listProjects({ parentId: null }), [state.items.length]);
   const topics = useMemo(
@@ -71,6 +77,55 @@ export default function DeskPage() {
     const off = desktop.onDeskChanged(() => void refresh());
     return off;
   }, [refresh]);
+
+  // 首次打开案头：自动识别微信 / QQ 默认收件文件夹，免去用户自己找路径
+  useEffect(() => {
+    if (!isElectron || autoDetectTried.current) return;
+    if (!state.deskDir) return; // 等首次 list 完成
+    autoDetectTried.current = true;
+    (async () => {
+      try {
+        const cur = state.watchDirs;
+        const s = await desktop.deskAutoDetectWatchDirs();
+        if (s?.ok) {
+          setState(s);
+          const newly = (s.detected || []).filter((d) => !cur.includes(d.path));
+          if (newly.length) {
+            const names = [...new Set(newly.map((d) => d.label))].join('、');
+            message.info(`已自动找到并加入 ${newly.length} 个收件文件夹（${names}），可在「自动收件」里开启`);
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    })();
+  }, [isElectron, state.deskDir, state.watchDirs, message]);
+
+  // 打开「从手机传」时获取局域网地址并生成二维码
+  useEffect(() => {
+    if (!phoneOpen) return;
+    let alive = true;
+    (async () => {
+      try {
+        const info = await desktop.deskPhoneInfo();
+        if (!alive) return;
+        setPhoneUrls(info.urls || []);
+        const url = (info.urls || [])[0] || '';
+        if (url) {
+          const mod = await import('qrcode');
+          const dataUrl = await mod.default.toDataURL(url, { width: 220, margin: 1 });
+          if (alive) setPhoneQr(dataUrl);
+        } else {
+          setPhoneQr('');
+        }
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [phoneOpen]);
 
   const filtered = useMemo(() => {
     const kw = q.trim().toLowerCase();
@@ -159,6 +214,21 @@ export default function DeskPage() {
     setPlaceItem(null);
   };
 
+  const onDropFiles = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    if (!isElectron) return;
+    const files = Array.from(e.dataTransfer.files || []);
+    const paths = files.map((f) => desktop.getPathForFile(f)).filter((p) => !!p);
+    if (!paths.length) {
+      message.warning('没有识别到拖入的文件');
+      return;
+    }
+    const s = await desktop.deskAddPaths(paths);
+    if (s?.ok !== undefined) setState(s);
+    if (s?.added) message.success(`已拖入 ${s.added} 个文件到案头`);
+  };
+
   const saveNote = async () => {
     if (!noteItem) return;
     setState(await desktop.deskSetNote(noteItem.id, noteText));
@@ -167,7 +237,23 @@ export default function DeskPage() {
   };
 
   return (
-    <div className="page">
+    <div
+      className="page"
+      style={{ position: 'relative' }}
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (isElectron) setDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragOver(false);
+      }}
+      onDrop={(e) => void onDropFiles(e)}
+    >
+      {dragOver ? (
+        <div className="desk-drop-mask">
+          <div>松开鼠标，把文件放进案头</div>
+        </div>
+      ) : null}
       <div className="page-head">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/')} />
@@ -183,6 +269,9 @@ export default function DeskPage() {
         <Space wrap>
           <Button icon={<FileAddOutlined />} loading={busy} onClick={() => void addFiles()}>
             添加文件
+          </Button>
+          <Button icon={<MobileOutlined />} disabled={!isElectron} onClick={() => setPhoneOpen(true)}>
+            从手机传
           </Button>
           <Button icon={<FolderOpenOutlined />} disabled={!isElectron} onClick={() => setWatchOpen(true)}>
             自动收件
@@ -339,6 +428,17 @@ export default function DeskPage() {
           <Space>
             <Button onClick={() => setWatchOpen(false)}>关闭</Button>
             <Button
+              onClick={async () => {
+                const s = await desktop.deskAutoDetectWatchDirs();
+                if (s && s.ok !== undefined) setState(s);
+                const n = s?.detected?.length ?? 0;
+                if (n) message.success(`已自动找到并添加 ${n} 个微信 / QQ 收件文件夹`);
+                else message.info('没有找到微信 / QQ 的默认收件文件夹，可以手动添加');
+              }}
+            >
+              自动查找微信 / QQ 收件夹
+            </Button>
+            <Button
               icon={<PlusOutlined />}
               onClick={async () => {
                 const s = await desktop.deskPickWatchDirs();
@@ -440,6 +540,59 @@ export default function DeskPage() {
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             文件会从案头移动到项目自己的文件夹里并生成资料引用，案头里对应条目会被移除，腾出空间。
           </Typography.Text>
+        </div>
+      </Modal>
+
+
+      {/* 从手机传 */}
+      <Modal
+        open={phoneOpen}
+        title="从手机传到案头"
+        onCancel={() => setPhoneOpen(false)}
+        footer={<Button onClick={() => setPhoneOpen(false)}>关闭</Button>}
+      >
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 12 }}>
+            手机和电脑连同一个 WiFi，用手机相机 / 微信扫下面的二维码，选照片或文件上传，文件会直接进入案头。
+          </div>
+          {phoneQr ? (
+            <img src={phoneQr} alt="手机上传二维码" style={{ width: 220, height: 220 }} />
+          ) : (
+            <div style={{ color: 'var(--text-muted)', fontSize: 12, padding: 20 }}>
+              正在生成二维码…（如果一直没有，请检查网络或手动复制链接）
+            </div>
+          )}
+          {phoneUrls.length ? (
+            <div style={{ marginTop: 12, wordBreak: 'break-all' }}>
+              {phoneUrls.map((u) => (
+                <div key={u} style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                  <Typography.Text code style={{ fontSize: 12 }}>
+                    {u}
+                  </Typography.Text>
+                  <Button
+                    size="small"
+                    onClick={async () => {
+                      try {
+                        await desktop.nearbyCopyText(u);
+                        message.success('链接已复制');
+                      } catch {
+                        /* ignore */
+                      }
+                    }}
+                  >
+                    复制
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ color: 'var(--danger, #dc2626)', fontSize: 12, marginTop: 10 }}>
+              没有找到局域网地址，请确认电脑已连接 WiFi / 网线
+            </div>
+          )}
+          <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 12 }}>
+            手机不用装软件，只走局域网；上传后的文件来源显示为「手机传的」。
+          </div>
         </div>
       </Modal>
 

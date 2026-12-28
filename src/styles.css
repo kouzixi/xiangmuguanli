@@ -3881,3 +3881,19 @@ a {
   letter-spacing: 0.2px;
   border: 1px solid var(--border, #e2e8f0);
 }
+
+.desk-drop-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgba(37, 99, 235, 0.08);
+  border: 2px dashed var(--primary, #2563eb);
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--primary, #2563eb);
+  pointer-events: none;
+}

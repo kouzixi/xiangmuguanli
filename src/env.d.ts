@@ -144,6 +144,19 @@ export interface DeskItem {
   updatedAt: string;
   exists: boolean;
 }
+export interface DeskDetectedDir {
+  path: string;
+  label: string;
+  app: string;
+}
+export interface DeskPhoneInfo {
+  ok: boolean;
+  running: boolean;
+  port: number;
+  token: string;
+  urls: string[];
+  error?: string;
+}
 export interface DeskState {
   ok: boolean;
   items: DeskItem[];
@@ -152,6 +165,7 @@ export interface DeskState {
   autoCollect: boolean;
   deskDir: string;
   added?: number;
+  detected?: DeskDetectedDir[];
   error?: string;
 }
 
@@ -251,6 +265,9 @@ export interface DesktopBridge {
   // ---- 案头 ----
   deskList(): Promise<DeskState>;
   deskAddFiles(): Promise<DeskState>;
+  deskAddPaths(paths: string[]): Promise<DeskState>;
+  deskAutoDetectWatchDirs(): Promise<DeskState>;
+  deskPhoneInfo(): Promise<DeskPhoneInfo>;
   deskRemove(id: string): Promise<DeskState>;
   deskClear(): Promise<DeskState>;
   deskSetNote(id: string, note: string): Promise<DeskState>;

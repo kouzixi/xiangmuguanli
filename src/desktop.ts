@@ -251,6 +251,15 @@ const webFallback: DesktopBridge = {
   async deskAddFiles() {
     return { ok: false, canceled: true } as never;
   },
+  async deskAddPaths() {
+    return { ok: false, canceled: true } as never;
+  },
+  async deskAutoDetectWatchDirs() {
+    return { ok: true, items: [], totalSize: 0, watchDirs: [], autoCollect: false, deskDir: '', detected: [] };
+  },
+  async deskPhoneInfo() {
+    return { ok: false, running: false, port: 0, token: '', urls: [] };
+  },
   async deskRemove() {
     return { ok: true, items: [], totalSize: 0, watchDirs: [], autoCollect: false, deskDir: '' };
   },
