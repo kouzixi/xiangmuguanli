@@ -717,6 +717,204 @@ function findWasm() {
   return null;
 }
 
+
+// ============================================================
+// 案头：统一收集中转临时文件（手动添加 / 自动收件 / 放进项目）
+// ============================================================
+let deskPollTimer = null;
+const deskWatchSnapshots = new Map();
+
+function deskDir() {
+  return path.join(app.getPath('userData'), 'desk');
+}
+function deskFilesDir() {
+  return path.join(deskDir(), 'files');
+}
+function deskMetaFile() {
+  return path.join(deskDir(), 'desk.json');
+}
+function deskRead() {
+  ensureDir(deskFilesDir());
+  let raw = null;
+  try {
+    raw = JSON.parse(fs.readFileSync(deskMetaFile(), 'utf8'));
+  } catch {
+    raw = null;
+  }
+  const meta = raw && typeof raw === 'object' ? raw : {};
+  meta.items = Array.isArray(meta.items) ? meta.items.filter((x) => x && x.id && x.name && x.relPath) : [];
+  meta.watchDirs = Array.isArray(meta.watchDirs) ? meta.watchDirs.filter((x) => typeof x === 'string' && x.trim()) : [];
+  meta.autoCollect = !!meta.autoCollect;
+  return meta;
+}
+function deskSave(meta) {
+  try {
+    ensureDir(deskDir());
+    fs.writeFileSync(deskMetaFile(), JSON.stringify(meta, null, 2), 'utf8');
+  } catch (e) {
+    console.error('[desk] save failed', e);
+  }
+}
+function deskAbs(meta, item) {
+  return path.join(deskDir(), String(item.relPath || '').split('/').join(path.sep));
+}
+function deskItemSize(abs) {
+  try {
+    const st = fs.statSync(abs);
+    return st.isDirectory() ? 0 : st.size;
+  } catch {
+    return 0;
+  }
+}
+function deskSafeName(name) {
+  return String(name || '未命名').replace(/[\\/:*?"<>|]/g, '_').slice(0, 160) || '未命名';
+}
+function deskNotify() {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('desk:changed');
+  } catch {
+    /* ignore */
+  }
+}
+function deskPublicState(meta) {
+  const items = meta.items.map((it) => {
+    const abs = deskAbs(meta, it);
+    let exists = false;
+    try {
+      exists = fs.existsSync(abs);
+    } catch {
+      exists = false;
+    }
+    return { ...it, absPath: abs, size: exists ? deskItemSize(abs) : Number(it.size) || 0, exists };
+  });
+  const totalSize = items.reduce((n, it) => n + (it.exists ? it.size : 0), 0);
+  return { ok: true, items, totalSize, watchDirs: meta.watchDirs, autoCollect: meta.autoCollect, deskDir: deskDir() };
+}
+function deskRemoveDirFor(item) {
+  try {
+    const dir = path.join(deskFilesDir(), String(item.id));
+    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  } catch {
+    /* ignore */
+  }
+}
+function deskCopyInto(itemName, sourceAbs, source, sourceLabel) {
+  const meta = deskRead();
+  const id = crypto.randomUUID();
+  const name = deskSafeName(itemName);
+  const dir = path.join(deskFilesDir(), id);
+  ensureDir(dir);
+  const dest = path.join(dir, name);
+  fs.copyFileSync(sourceAbs, dest);
+  const st = fs.statSync(dest);
+  const now = new Date().toISOString();
+  meta.items.unshift({
+    id,
+    name,
+    relPath: `files/${id}/${name}`,
+    size: st.size,
+    source,
+    sourceLabel: sourceLabel || (source === 'auto' ? '自动收件' : '自己放的'),
+    note: '',
+    createdAt: now,
+    updatedAt: now,
+  });
+  deskSave(meta);
+  return meta.items[0];
+}
+function deskScanDir(root, depth = 2) {
+  const out = new Map();
+  const walk = (dir, rel, d) => {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (out.size >= 300) return;
+      const full = path.join(dir, ent.name);
+      const r = rel ? `${rel}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) {
+        if (d > 0 && !ent.name.startsWith('.')) walk(full, r, d - 1);
+      } else if (ent.isFile()) {
+        const lower = ent.name.toLowerCase();
+        if (lower.endsWith('.tmp') || lower.endsWith('.part') || lower.endsWith('.crdownload') || lower.endsWith('.download')) continue;
+        try {
+          const st = fs.statSync(full);
+          out.set(r, { full, size: st.size, mtimeMs: st.mtimeMs });
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  };
+  walk(root, '', depth);
+  return out;
+}
+function deskPollWatch() {
+  let meta;
+  try {
+    meta = deskRead();
+  } catch {
+    return;
+  }
+  if (!meta.autoCollect || !meta.watchDirs.length) return;
+  for (const dir of meta.watchDirs) {
+    if (!fs.existsSync(dir)) continue;
+    const map = deskScanDir(dir, 2);
+    const prev = deskWatchSnapshots.get(dir);
+    if (!prev) {
+      // 首次只记录基线，不把老文件全部吸进来
+      deskWatchSnapshots.set(dir, map);
+      continue;
+    }
+    let added = 0;
+    const now = Date.now();
+    for (const [rel, info] of map) {
+      if (added >= 12) break;
+      const old = prev.get(rel);
+      if (old && old.size === info.size && old.mtimeMs === info.mtimeMs) continue;
+      // 文件刚出现还在写入时先等一轮
+      if (now - info.mtimeMs < 1200) continue;
+      try {
+        const base = path.basename(info.full);
+        const label = `自动收 · ${path.basename(dir)}`;
+        deskCopyInto(base, info.full, 'auto', label);
+        prev.set(rel, info);
+        added++;
+      } catch (e) {
+        console.error('[desk] auto collect failed', info.full, e);
+      }
+    }
+    deskWatchSnapshots.set(dir, map);
+    if (added) deskNotify();
+  }
+}
+function deskStartWatch() {
+  if (deskPollTimer) {
+    clearInterval(deskPollTimer);
+    deskPollTimer = null;
+  }
+  deskWatchSnapshots.clear();
+  const meta = deskRead();
+  if (!meta.autoCollect || !meta.watchDirs.length) return;
+  for (const dir of meta.watchDirs) {
+    try {
+      if (fs.existsSync(dir)) deskWatchSnapshots.set(dir, deskScanDir(dir, 2));
+    } catch {
+      /* ignore */
+    }
+  }
+  deskPollTimer = setInterval(() => {
+    try {
+      deskPollWatch();
+    } catch (e) {
+      console.error('[desk] poll failed', e);
+    }
+  }, 4000);
+}
+
 function registerIpc() {
   ipcMain.handle('app:update-status', () => updateState);
   ipcMain.handle('app:update-check', async (_e, opts) => {
@@ -1210,6 +1408,153 @@ function registerIpc() {
       return { ok: false, error: String(e) };
     }
   });
+
+  // ---------- 案头 ----------
+  ipcMain.handle('desk:list', () => deskPublicState(deskRead()));
+  ipcMain.handle('desk:addFiles', async () => {
+    try {
+      const win = BrowserWindow.getFocusedWindow() || mainWindow;
+      const r = await dialog.showOpenDialog(win, {
+        title: '添加到案头',
+        properties: ['openFile', 'multiSelections'],
+      });
+      if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true };
+      let added = 0;
+      for (const src of r.filePaths) {
+        try {
+          if (!fs.existsSync(src) || !fs.statSync(src).isFile()) continue;
+          deskCopyInto(path.basename(src), src, 'manual', '自己放的');
+          added++;
+        } catch (e) {
+          console.error('[desk] add failed', src, e);
+        }
+      }
+      deskNotify();
+      return { ...deskPublicState(deskRead()), added };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  });
+  ipcMain.handle('desk:remove', (_e, id) => {
+    const meta = deskRead();
+    const it = meta.items.find((x) => x.id === String(id));
+    if (it) deskRemoveDirFor(it);
+    meta.items = meta.items.filter((x) => x.id !== String(id));
+    deskSave(meta);
+    deskNotify();
+    return deskPublicState(meta);
+  });
+  ipcMain.handle('desk:clear', () => {
+    const meta = deskRead();
+    for (const it of meta.items) deskRemoveDirFor(it);
+    meta.items = [];
+    deskSave(meta);
+    deskNotify();
+    return deskPublicState(meta);
+  });
+  ipcMain.handle('desk:setNote', (_e, id, note) => {
+    const meta = deskRead();
+    const it = meta.items.find((x) => x.id === String(id));
+    if (it) {
+      it.note = String(note || '').slice(0, 500);
+      it.updatedAt = new Date().toISOString();
+      deskSave(meta);
+      deskNotify();
+    }
+    return deskPublicState(meta);
+  });
+  ipcMain.handle('desk:pickWatchDirs', async () => {
+    try {
+      const win = BrowserWindow.getFocusedWindow() || mainWindow;
+      const r = await dialog.showOpenDialog(win, {
+        title: '选择自动收件的文件夹（如微信 / QQ 接收文件夹、浏览器下载文件夹）',
+        properties: ['openDirectory', 'multiSelections', 'createDirectory'],
+      });
+      if (r.canceled || !r.filePaths.length) return deskPublicState(deskRead());
+      const meta = deskRead();
+      const set = new Set(meta.watchDirs);
+      for (const dir of r.filePaths) set.add(dir);
+      meta.watchDirs = [...set];
+      deskSave(meta);
+      deskStartWatch();
+      return deskPublicState(meta);
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  });
+  ipcMain.handle('desk:removeWatchDir', (_e, dir) => {
+    const meta = deskRead();
+    meta.watchDirs = meta.watchDirs.filter((x) => x !== String(dir));
+    deskSave(meta);
+    deskStartWatch();
+    return deskPublicState(meta);
+  });
+  ipcMain.handle('desk:setAutoCollect', (_e, enabled) => {
+    const meta = deskRead();
+    meta.autoCollect = !!enabled;
+    deskSave(meta);
+    deskStartWatch();
+    return deskPublicState(meta);
+  });
+  ipcMain.handle('desk:placeToProject', (_e, args) => {
+    try {
+      const id = String((args && args.id) || '');
+      const projectName = deskSafeName((args && args.projectName) || '未命名项目');
+      const meta = deskRead();
+      const it = meta.items.find((x) => x.id === id);
+      if (!it) return { ok: false, error: '案头条目不存在' };
+      const src = deskAbs(meta, it);
+      if (!fs.existsSync(src)) return { ok: false, error: '案头文件已不存在' };
+      const baseDir = path.join(app.getPath('userData'), 'project-files', projectName);
+      ensureDir(baseDir);
+      let dest = path.join(baseDir, it.name);
+      if (fs.existsSync(dest)) {
+        const ext = path.extname(it.name);
+        const stem = it.name.slice(0, it.name.length - ext.length);
+        let n = 2;
+        while (fs.existsSync(dest)) {
+          dest = path.join(baseDir, `${stem} (${n})${ext}`);
+          n++;
+        }
+      }
+      try {
+        fs.renameSync(src, dest);
+      } catch {
+        fs.copyFileSync(src, dest);
+      }
+      deskRemoveDirFor(it);
+      meta.items = meta.items.filter((x) => x.id !== id);
+      deskSave(meta);
+      deskNotify();
+      return { ok: true, path: dest, name: path.basename(dest) };
+    } catch (e) {
+      return { ok: false, error: String(e && e.message ? e.message : e) };
+    }
+  });
+  ipcMain.handle('desk:openItem', (_e, id) => {
+    const meta = deskRead();
+    const it = meta.items.find((x) => x.id === String(id));
+    if (!it) return { ok: false, error: '案头条目不存在' };
+    const abs = deskAbs(meta, it);
+    try {
+      const err = shell.openPath(abs);
+      if (err) return { ok: false, error: String(err) };
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: String(e) };
+    }
+  });
+  ipcMain.handle('desk:showItem', (_e, id) => {
+    const meta = deskRead();
+    const it = meta.items.find((x) => x.id === String(id));
+    if (!it) return { ok: false };
+    try {
+      shell.showItemInFolder(deskAbs(meta, it));
+    } catch {
+      /* ignore */
+    }
+    return { ok: true };
+  });
 }
 
 function createWindow() {
@@ -1375,6 +1720,11 @@ if (!gotLock) {
       sync.setupSync({ getWindow: () => mainWindow, getLibraryDir: () => libraryDir() });
     } catch (e) {
       console.error('[main] setup sync failed', e);
+    }
+    try {
+      deskStartWatch();
+    } catch (e) {
+      console.error('[main] desk watch failed', e);
     }
     createWindow();
     app.on('activate', () => {

@@ -72,6 +72,23 @@ contextBridge.exposeInMainWorld('desktop', {
   projectImportCleanup: (dir) => ipcRenderer.invoke('project:import-cleanup', dir),
   projectImportPlaceFile: (srcAbs, destDir, newName) =>
     ipcRenderer.invoke('project:import-place-file', srcAbs, destDir, newName),
+  // ---- 案头 ----
+  deskList: () => ipcRenderer.invoke('desk:list'),
+  deskAddFiles: () => ipcRenderer.invoke('desk:addFiles'),
+  deskRemove: (id) => ipcRenderer.invoke('desk:remove', id),
+  deskClear: () => ipcRenderer.invoke('desk:clear'),
+  deskSetNote: (id, note) => ipcRenderer.invoke('desk:setNote', id, note),
+  deskPickWatchDirs: () => ipcRenderer.invoke('desk:pickWatchDirs'),
+  deskRemoveWatchDir: (dir) => ipcRenderer.invoke('desk:removeWatchDir', dir),
+  deskSetAutoCollect: (enabled) => ipcRenderer.invoke('desk:setAutoCollect', enabled),
+  deskPlaceToProject: (args) => ipcRenderer.invoke('desk:placeToProject', args),
+  deskOpenItem: (id) => ipcRenderer.invoke('desk:openItem', id),
+  deskShowItem: (id) => ipcRenderer.invoke('desk:showItem', id),
+  onDeskChanged: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('desk:changed', listener);
+    return () => ipcRenderer.removeListener('desk:changed', listener);
+  },
   // ---- 同步服务端 / 请求代理 ----
   syncServerState: () => ipcRenderer.invoke('sync:server-state'),
   syncServerUpdate: (patch) => ipcRenderer.invoke('sync:server-update', patch),

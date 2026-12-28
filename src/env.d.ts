@@ -131,6 +131,30 @@ export interface ProjectImportPlaceResult {
   error?: string;
 }
 
+export interface DeskItem {
+  id: string;
+  name: string;
+  relPath: string;
+  absPath: string;
+  size: number;
+  source: string;
+  sourceLabel: string;
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+  exists: boolean;
+}
+export interface DeskState {
+  ok: boolean;
+  items: DeskItem[];
+  totalSize: number;
+  watchDirs: string[];
+  autoCollect: boolean;
+  deskDir: string;
+  added?: number;
+  error?: string;
+}
+
 export interface DesktopBridge {
   isElectron: boolean;
   appInfo(): Promise<AppInfo>;
@@ -224,6 +248,19 @@ export interface DesktopBridge {
   projectImportRead(): Promise<ProjectImportReadResult>;
   projectImportCleanup(dir: string): Promise<ProjectImportCleanupResult>;
   projectImportPlaceFile(srcAbs: string, destDir: string, newName: string): Promise<ProjectImportPlaceResult>;
+  // ---- 案头 ----
+  deskList(): Promise<DeskState>;
+  deskAddFiles(): Promise<DeskState>;
+  deskRemove(id: string): Promise<DeskState>;
+  deskClear(): Promise<DeskState>;
+  deskSetNote(id: string, note: string): Promise<DeskState>;
+  deskPickWatchDirs(): Promise<DeskState>;
+  deskRemoveWatchDir(dir: string): Promise<DeskState>;
+  deskSetAutoCollect(enabled: boolean): Promise<DeskState>;
+  deskPlaceToProject(args: { id: string; projectName: string }): Promise<{ ok: boolean; path?: string; name?: string; error?: string }>;
+  deskOpenItem(id: string): Promise<{ ok: boolean; error?: string }>;
+  deskShowItem(id: string): Promise<{ ok: boolean }>;
+  onDeskChanged(cb: () => void): () => void;
 }
 
 export interface SyncFileEvent {

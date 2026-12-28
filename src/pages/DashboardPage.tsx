@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { Button, Card, Checkbox, Col, Empty, Progress, Row, Tag } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { Button, Card, Checkbox, Col, Empty, Progress, Row, Space, Tag } from 'antd';
 import {
   ApartmentOutlined,
   BookOutlined,
@@ -7,6 +7,7 @@ import {
   CloudSyncOutlined,
   ContactsOutlined,
   EnvironmentOutlined,
+  InboxOutlined,
   ProjectOutlined,
   PlusOutlined,
   TeamOutlined,
@@ -17,6 +18,7 @@ import { DEAL_STATUS, cn } from '../utils';
 import DueTag from '../components/DueTag';
 import ContextMenu, { useContextMenu } from '../components/ContextMenu';
 import { useProjectMenu } from '../components/ProjectContextMenu';
+import { desktop } from '../desktop';
 
 export default function DashboardPage() {
   const { rev, bump, navigate, openNewProject } = useApp();
@@ -33,6 +35,25 @@ export default function DashboardPage() {
   const totalProjects = Math.max(1, projects.length);
   const recent = projects.slice(0, 6);
 
+  const [deskCount, setDeskCount] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const s = await desktop.deskList();
+        if (alive) setDeskCount(s.items?.length ?? 0);
+      } catch {
+        /* ignore */
+      }
+    };
+    void load();
+    const off = desktop.onDeskChanged(() => void load());
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+
   return (
     <div className="page">
       <div className="page-head">
@@ -40,9 +61,14 @@ export default function DashboardPage() {
           <h2 className="page-title">工作台</h2>
           <div className="page-sub">工程咨询项目全景：阶段、进度、待办与同步状态</div>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => openNewProject()}>
-          新建项目
-        </Button>
+        <Space wrap>
+          <Button icon={<InboxOutlined />} onClick={() => navigate('/desk')}>
+            案头{deskCount > 0 ? ` (${deskCount})` : ''}
+          </Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openNewProject()}>
+            新建项目
+          </Button>
+        </Space>
       </div>
 
       <Row gutter={[14, 14]}>

@@ -44,6 +44,7 @@ import KnowledgePage from './pages/KnowledgePage';
 import SettingsPage from './pages/SettingsPage';
 import NearbyPage from './pages/NearbyPage';
 import TrashPage from './pages/TrashPage';
+import DeskPage from './pages/DeskPage';
 import { trashTotal } from './db/trash';
 import ProjectFormModal from './components/ProjectFormModal';
 import CommandPalette from './components/CommandPalette';
@@ -417,6 +418,10 @@ export default function App() {
   } else if (pathPart === '/trash') {
     page = <TrashPage />;
     menuKey = 'trash';
+  } else if (pathPart === '/desk') {
+    page = <DeskPage />;
+    menuKey = 'dashboard';
+    pageKey = 'desk';
   } else {
     page = <DashboardPage />;
     menuKey = 'dashboard';

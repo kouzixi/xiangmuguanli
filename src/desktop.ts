@@ -245,6 +245,42 @@ const webFallback: DesktopBridge = {
   async projectImportPlaceFile() {
     return { ok: false, error: '仅桌面版支持' };
   },
+  async deskList() {
+    return { ok: true, items: [], totalSize: 0, watchDirs: [], autoCollect: false, deskDir: '' };
+  },
+  async deskAddFiles() {
+    return { ok: false, canceled: true } as never;
+  },
+  async deskRemove() {
+    return { ok: true, items: [], totalSize: 0, watchDirs: [], autoCollect: false, deskDir: '' };
+  },
+  async deskClear() {
+    return { ok: true, items: [], totalSize: 0, watchDirs: [], autoCollect: false, deskDir: '' };
+  },
+  async deskSetNote() {
+    return { ok: true, items: [], totalSize: 0, watchDirs: [], autoCollect: false, deskDir: '' };
+  },
+  async deskPickWatchDirs() {
+    return { ok: false, canceled: true, items: [], totalSize: 0, watchDirs: [], autoCollect: false, deskDir: '' } as never;
+  },
+  async deskRemoveWatchDir() {
+    return { ok: true, items: [], totalSize: 0, watchDirs: [], autoCollect: false, deskDir: '' };
+  },
+  async deskSetAutoCollect() {
+    return { ok: true, items: [], totalSize: 0, watchDirs: [], autoCollect: false, deskDir: '' };
+  },
+  async deskPlaceToProject() {
+    return { ok: false, error: '仅桌面版支持' };
+  },
+  async deskOpenItem() {
+    return { ok: false, error: '仅桌面版支持' };
+  },
+  async deskShowItem() {
+    return { ok: false };
+  },
+  onDeskChanged() {
+    return () => {};
+  },
 };
 
 export const desktop: DesktopBridge =
