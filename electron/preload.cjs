@@ -76,7 +76,7 @@ contextBridge.exposeInMainWorld('desktop', {
   deskList: () => ipcRenderer.invoke('desk:list'),
   deskAddFiles: () => ipcRenderer.invoke('desk:addFiles'),
   deskAddPaths: (paths) => ipcRenderer.invoke('desk:addPaths', paths),
-  deskAutoDetectWatchDirs: () => ipcRenderer.invoke('desk:autoDetectWatchDirs'),
+  deskAutoDetectWatchDirs: (force) => ipcRenderer.invoke('desk:autoDetectWatchDirs', force),
   deskPhoneInfo: () => ipcRenderer.invoke('desk:phoneInfo'),
   deskRemove: (id) => ipcRenderer.invoke('desk:remove', id),
   deskClear: () => ipcRenderer.invoke('desk:clear'),

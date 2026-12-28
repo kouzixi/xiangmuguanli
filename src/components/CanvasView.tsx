@@ -929,6 +929,7 @@ export default function CanvasView({
   const selectAndFocus = useCallback(
     (key: string) => {
       setSelectedKey(key);
+      setPropsOpen(true);
       const pos = positionsRef.current[key];
       if (pos && rf) {
         void rf.setCenter(pos.x + 105, pos.y + 28, { zoom: 1, duration: 300 });
@@ -1264,6 +1265,7 @@ export default function CanvasView({
 
   const focusNode = (nodeId: string) => {
     setSelectedKey(nodeId);
+    setPropsOpen(true);
     void rf?.fitView({ nodes: [{ id: nodeId }], padding: 0.4, duration: 300, maxZoom: 1.2 });
   };
 
@@ -1697,6 +1699,7 @@ export default function CanvasView({
 
   const focusFromThumb = (nodeId: string) => {
     setSelectedKey(nodeId);
+    setPropsOpen(true);
     setViewMode('mind');
     requestAnimationFrame(() => {
       void rf?.fitView({ nodes: [{ id: nodeId }], padding: 0.4, duration: 300, maxZoom: 1.2 });
@@ -1933,6 +1936,7 @@ export default function CanvasView({
             onNodeClick={(e, node) => {
               if (e.button === 2) return;
               setSelectedKey(node.id);
+              setPropsOpen(true);
             }}
             onNodeContextMenu={(e, node) => {
               e.preventDefault();

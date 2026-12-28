@@ -776,7 +776,12 @@ function deskItemSize(abs) {
   }
 }
 function deskSafeName(name) {
-  return String(name || '未命名').replace(/[\\/:*?"<>|]/g, '_').slice(0, 160) || '未命名';
+  let out = String(name || '未命名').replace(/[\\/:*?"<>|]/g, '_').trim();
+  out = out.replace(/^\.+$/, '_');
+  if (!out) out = '未命名';
+  // Windows 保留文件名
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i.test(out)) out = '_' + out;
+  return out.slice(0, 160) || '未命名';
 }
 function deskNotify() {
   try {
@@ -1696,13 +1701,18 @@ function registerIpc() {
       return { ok: false, error: String(e && e.message ? e.message : e) };
     }
   });
-  ipcMain.handle('desk:autoDetectWatchDirs', () => {
+  ipcMain.handle('desk:autoDetectWatchDirs', (_e, force) => {
     try {
       const meta = deskRead();
+      // 首次打开自动检测一次；之后只有用户点「自动查找」才重新检测，避免把用户手动移除的目录又加回来
+      if (meta.autoDetectDone && !force) {
+        return { ...deskPublicState(meta), detected: [] };
+      }
       const found = deskDetectWechatQqDirs();
       const set = new Set(meta.watchDirs);
       for (const f of found) set.add(f.path);
       meta.watchDirs = [...set];
+      meta.autoDetectDone = true;
       deskSave(meta);
       deskStartWatch();
       return { ...deskPublicState(meta), detected: found };

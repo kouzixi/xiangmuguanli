@@ -266,7 +266,7 @@ export interface DesktopBridge {
   deskList(): Promise<DeskState>;
   deskAddFiles(): Promise<DeskState>;
   deskAddPaths(paths: string[]): Promise<DeskState>;
-  deskAutoDetectWatchDirs(): Promise<DeskState>;
+  deskAutoDetectWatchDirs(force?: boolean): Promise<DeskState>;
   deskPhoneInfo(): Promise<DeskPhoneInfo>;
   deskRemove(id: string): Promise<DeskState>;
   deskClear(): Promise<DeskState>;

@@ -39,7 +39,7 @@ function extLabel(name: string): string {
 }
 
 export default function DeskPage() {
-  const { navigate, bump, isElectron } = useApp();
+  const { rev, navigate, bump, isElectron } = useApp();
   const { message, modal } = App.useApp();
   const [state, setState] = useState<DeskState>(EMPTY);
   const [q, setQ] = useState('');
@@ -56,7 +56,7 @@ export default function DeskPage() {
   const [dragOver, setDragOver] = useState(false);
   const autoDetectTried = useRef(false);
 
-  const projects = useMemo(() => listProjects({ parentId: null }), [state.items.length]);
+  const projects = useMemo(() => listProjects({ parentId: null }), [state.items.length, rev]);
   const topics = useMemo(
     () => (placeProject ? listTopics(placeProject) : []),
     [placeProject, state.items.length],
@@ -66,7 +66,7 @@ export default function DeskPage() {
     if (!isElectron) return;
     try {
       const s = await desktop.deskList();
-      setState(s);
+      if (s && s.ok && Array.isArray(s.items)) setState(s);
     } catch {
       /* ignore */
     }
@@ -138,6 +138,11 @@ export default function DeskPage() {
     );
   }, [state.items, q]);
 
+  /** 只有返回了完整案头状态时才更新界面（取消选择文件返回 {ok:false,canceled:true}，不能直接 setState 否则会白屏） */
+  const applyDeskState = (s: DeskState | null | undefined) => {
+    if (s && s.ok && Array.isArray(s.items)) setState(s);
+  };
+
   const addFiles = async () => {
     if (!isElectron) {
       message.info('浏览器预览模式不支持案头功能，请在桌面版使用');
@@ -146,7 +151,7 @@ export default function DeskPage() {
     setBusy(true);
     try {
       const s = await desktop.deskAddFiles();
-      if (s && s.ok !== undefined) setState(s);
+      applyDeskState(s);
       if (s?.added) message.success(`已添加 ${s.added} 个文件到案头`);
     } catch (e) {
       message.error('添加失败：' + (e instanceof Error ? e.message : String(e)));
@@ -163,7 +168,7 @@ export default function DeskPage() {
       okButtonProps: { danger: true },
       cancelText: '取消',
       onOk: async () => {
-        setState(await desktop.deskRemove(it.id));
+        applyDeskState(await desktop.deskRemove(it.id));
       },
     });
   };
@@ -177,7 +182,7 @@ export default function DeskPage() {
       okButtonProps: { danger: true },
       cancelText: '取消',
       onOk: async () => {
-        setState(await desktop.deskClear());
+        applyDeskState(await desktop.deskClear());
         message.success('案头已清空');
       },
     });
@@ -225,13 +230,14 @@ export default function DeskPage() {
       return;
     }
     const s = await desktop.deskAddPaths(paths);
-    if (s?.ok !== undefined) setState(s);
+    applyDeskState(s);
     if (s?.added) message.success(`已拖入 ${s.added} 个文件到案头`);
+    else if (s?.ok) message.warning('没有添加成功：案头只接收文件，文件夹请先压缩或打开后拖入其中的文件');
   };
 
   const saveNote = async () => {
     if (!noteItem) return;
-    setState(await desktop.deskSetNote(noteItem.id, noteText));
+    applyDeskState(await desktop.deskSetNote(noteItem.id, noteText));
     setNoteItem(null);
     message.success('备注已保存');
   };
@@ -429,8 +435,8 @@ export default function DeskPage() {
             <Button onClick={() => setWatchOpen(false)}>关闭</Button>
             <Button
               onClick={async () => {
-                const s = await desktop.deskAutoDetectWatchDirs();
-                if (s && s.ok !== undefined) setState(s);
+                const s = await desktop.deskAutoDetectWatchDirs(true);
+                applyDeskState(s);
                 const n = s?.detected?.length ?? 0;
                 if (n) message.success(`已自动找到并添加 ${n} 个微信 / QQ 收件文件夹`);
                 else message.info('没有找到微信 / QQ 的默认收件文件夹，可以手动添加');
@@ -442,7 +448,7 @@ export default function DeskPage() {
               icon={<PlusOutlined />}
               onClick={async () => {
                 const s = await desktop.deskPickWatchDirs();
-                if (s && s.ok !== undefined) setState(s);
+                applyDeskState(s);
               }}
             >
               添加收件文件夹…
@@ -455,7 +461,7 @@ export default function DeskPage() {
             checked={state.autoCollect}
             onChange={async (v) => {
               const s = await desktop.deskSetAutoCollect(v);
-              setState(s);
+              applyDeskState(s);
               message.success(v ? '已开启自动收件：新收到的文件会自动进入案头' : '已关闭自动收件');
             }}
           />
@@ -488,7 +494,7 @@ export default function DeskPage() {
                   type="text"
                   onClick={async () => {
                     const s = await desktop.deskRemoveWatchDir(d);
-                    setState(s);
+                    applyDeskState(s);
                   }}
                 >
                   移除

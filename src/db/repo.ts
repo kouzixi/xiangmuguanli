@@ -569,7 +569,7 @@ export function todoSummary(): { open: number; done: number; important: number; 
        SUM(CASE WHEN t.done = 1 THEN 1 ELSE 0 END) AS done,
        SUM(CASE WHEN t.done = 0 AND t.important = 1 THEN 1 ELSE 0 END) AS important,
        SUM(CASE WHEN t.done = 0 AND t.due_date IS NOT NULL AND t.due_date < ?
-                 AND (t.project_id IS NULL OR IFNULL(p.deal_status, '') NOT IN ('lost','paused')) THEN 1 ELSE 0 END) AS overdue
+                 AND (t.project_id IS NULL OR (p.id IS NOT NULL AND p.deal_status NOT IN ('lost','paused'))) THEN 1 ELSE 0 END) AS overdue
      FROM todos t
      LEFT JOIN projects p ON p.id = t.project_id AND p.deleted_at IS NULL
      WHERE t.deleted_at IS NULL`,
@@ -600,7 +600,7 @@ export function listDueReminderTodos(): ReminderTodo[] {
      LEFT JOIN projects p ON p.id = t.project_id AND p.deleted_at IS NULL
      WHERE t.deleted_at IS NULL AND t.done = 0
        AND t.due_date IS NOT NULL AND t.due_date <= ?
-       AND (t.project_id IS NULL OR IFNULL(p.deal_status, '') NOT IN ('lost','paused'))
+       AND (t.project_id IS NULL OR (p.id IS NOT NULL AND p.deal_status NOT IN ('lost','paused')))
      ORDER BY t.due_date ASC, t.important DESC, t.created_at ASC
      LIMIT 50`,
     [today],

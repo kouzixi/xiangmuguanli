@@ -431,7 +431,7 @@ export default function MaterialsTab({ project }: Props) {
       render: (_, row) => (
         <Space size={0}>
           {!row.ref.is_dir && (
-            <Tooltip title="预览文件（支持图片 / PDF / DXF / 文本）">
+            <Tooltip title="预览文件（图片 / PDF / Excel / Word·PPT 文本 / DXF / 文本）">
               <Button
                 type="text"
                 size="small"
@@ -566,7 +566,7 @@ export default function MaterialsTab({ project }: Props) {
                     { value: 'archived', label: '归档' },
                   ]}
                 />
-                <Tooltip title="预览文件">
+                <Tooltip title="预览文件（图片 / PDF / Excel / DXF / 文本）">
                   <button
                     type="button"
                     className="icon-btn"
