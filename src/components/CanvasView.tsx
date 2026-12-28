@@ -18,6 +18,7 @@ import {
   ArrowUpOutlined,
   BgColorsOutlined,
   CheckSquareOutlined,
+  CloseOutlined,
   CopyOutlined,
   DeleteOutlined,
   DisconnectOutlined,
@@ -28,6 +29,8 @@ import {
   FolderAddOutlined,
   InboxOutlined,
   LinkOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
   OrderedListOutlined,
   PlusOutlined,
   ReloadOutlined,
@@ -670,6 +673,30 @@ export default function CanvasView({
   const { ctxState, show: showCtxMenu, hide: hideCtxMenu } = useContextMenu();
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  /** 左侧目录：默认展开，可收起，收起后仅在画布左上角保留一个小按钮；展开时悬浮在画布之上 */
+  const [outlineCollapsed, setOutlineCollapsed] = useState<boolean>(() => {
+    try {
+      return getLocalState('canvas_outline_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const toggleOutline = useCallback(() => {
+    setOutlineCollapsed((v) => {
+      const next = !v;
+      try {
+        setLocalState('canvas_outline_collapsed', next ? '1' : '0');
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
+  /** 右侧节点详情：选中节点时自动以悬浮面板打开，可关闭；不再常驻挤占画布 */
+  const [propsOpen, setPropsOpen] = useState(false);
+  useEffect(() => {
+    if (selectedKey) setPropsOpen(true);
+  }, [selectedKey]);
   const [outlineQ, setOutlineQ] = useState('');
   const [onlyTodoFiles, setOnlyTodoFiles] = useState(false);
   /** 画布视图：思维导图（ReactFlow） / 缩略图卡片墙 */
@@ -1731,105 +1758,7 @@ export default function CanvasView({
 
   return (
     <div className="cv-shell">
-      {/* 左侧：主题大纲 */}
-      <aside className="cv-outline">
-        <div className="cv-outline-head">
-          <span className="cv-outline-title">主题大纲</span>
-          <Space size={4}>
-            <Tooltip title="新建根主题">
-              <Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => openNewTopic(null)} />
-            </Tooltip>
-          </Space>
-        </div>
-        <div className="cv-outline-search">
-          <Input
-            size="small"
-            allowClear
-            prefix={<SearchOutlined />}
-            placeholder="筛选主题 / 文件…"
-            value={outlineQ}
-            onChange={(e) => setOutlineQ(e.target.value)}
-            onPressEnter={() => {
-              const first = built.nodes.find((n) => matchKeys.has(n.id));
-              if (first) selectAndFocus(first.id);
-            }}
-          />
-        </div>
-        <div className="cv-outline-body">
-          {hasQuery ? (
-            <div className="cv-search-results">
-              <div className="cv-outline-section">匹配 {matchKeys.size} 个节点</div>
-              {built.nodes
-                .filter((n) => matchKeys.has(n.id))
-                .map((n) => (
-                  <button
-                    key={n.id}
-                    type="button"
-                    className={cn('cv-out-item', selectedKey === n.id && 'is-active')}
-                    style={{ paddingLeft: 10 }}
-                    onClick={() => selectAndFocus(n.id)}
-                  >
-                    <span className="cv-out-dot" style={{ background: n.data.color }} />
-                    <span className="cv-out-name">{n.data.label}</span>
-                    <span className="cv-out-count">{KIND_LABEL[n.data.kind]}</span>
-                  </button>
-                ))}
-              {matchKeys.size === 0 && <div className="cv-outline-empty">没有匹配的主题或文件</div>}
-            </div>
-          ) : (
-            <>
-          {data.inheritedTopics.length > 0 && (
-            <div className="cv-outline-section">继承自主项目的公共资料</div>
-          )}
-          {data.inheritedTopics
-            .filter((t) => !t.parent_id || !data.inheritedTopics.some((x) => x.id === t.parent_id))
-            .map((t) => {
-              const key = `shared:topic:${t.id}`;
-              const nodeColor = built.nodes.find((n) => n.id === key)?.data.color ?? '#64748b';
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={cn('cv-out-item', selectedKey === key && 'is-active')}
-                  style={{ paddingLeft: 10 }}
-                  onClick={() => selectAndFocus(key)}
-                >
-                  <span className="cv-out-dot" style={{ background: nodeColor }} />
-                  <span className="cv-out-name">{t.name}</span>
-                  <span className="cv-out-shared">公共</span>
-                </button>
-              );
-            })}
-          {data.inheritedTopics.length > 0 && <div className="cv-outline-divider" />}
-          <div className="cv-outline-section">本项目主题</div>
-          {renderOutline(null, 0, data.topics)}
-          {data.topics.length === 0 && (
-            <div className="cv-outline-empty">还没有主题，点右上角 + 新建一个</div>
-          )}
-          {hasInbox && (
-            <button
-              type="button"
-              className={cn('cv-out-item', selectedKey === 'inbox' && 'is-active')}
-              style={{ paddingLeft: 10 }}
-              onClick={() => selectAndFocus('inbox')}
-            >
-              <span className="cv-out-dot" style={{ background: data.meta.colors['inbox'] ?? '#f59e0b' }} />
-              <span className="cv-out-name">收集箱</span>
-              <span className="cv-out-count">
-                {data.refs.filter((r) => !r.topic_id || !data.topics.some((t) => t.id === r.topic_id)).length +
-                  data.links.filter((l) => !l.topic_id || !data.topics.some((t) => t.id === l.topic_id)).length}
-              </span>
-            </button>
-          )}
-            </>
-          )}
-        </div>
-        <div className="cv-outline-foot">
-          <Button block icon={<FileAddOutlined />} onClick={() => void addFilesTo(selectedTopicId, 'files')}>
-            {selectedTopicId ? '添加文件到选中主题' : '添加文件到收集箱'}
-          </Button>
-        </div>
-      </aside>
+
 
       {/* 中间：画布 */}
       <div className="cv-canvas">
@@ -1917,6 +1846,7 @@ export default function CanvasView({
             />
           </div>
         </div>
+        <div className="cv-stage">
         <div
           className="cv-flow"
           title="拖拽节点可调整位置 · 双击列表节点展开 / 收起 · 选中文件按 T 记待办 · Shift+T 只看要做的 · 右键节点打开快捷菜单"
@@ -2032,22 +1962,128 @@ export default function CanvasView({
             />
           </ReactFlow>
         </div>
-      </div>
 
-      {/* 右侧：节点属性面板 */}
-      <aside className="cv-props">
-        {!sel ? (
-          <div className="cv-props-empty">
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="点击画布上的节点查看详情" />
-            <ul className="cv-tips">
-              <li>主题只存在于软件里，可嵌套，不占硬盘目录</li>
-              <li>文件引用不移动文件本身，只记录路径与身份指纹</li>
-              <li>未分类的文件进入「收集箱」，可再移到主题下</li>
-              <li>节点颜色、备注、手动位置都按「项目+节点」记录</li>
-            </ul>
-          </div>
+        {/* 左侧目录：悬浮在画布之上，可收起 */}
+        {outlineCollapsed ? (
+          <Tooltip title="展开主题大纲">
+            <button type="button" className="cv-float-toggle cv-float-left" onClick={toggleOutline}>
+              <MenuUnfoldOutlined /> 目录
+            </button>
+          </Tooltip>
         ) : (
-          <div className="cv-props-body">
+      <aside className="cv-outline">
+        <div className="cv-outline-head">
+          <span className="cv-outline-title">主题大纲</span>
+          <Space size={4}>
+            <Tooltip title="新建根主题">
+              <Button size="small" type="primary" icon={<PlusOutlined />} onClick={() => openNewTopic(null)} />
+            </Tooltip>
+            <Tooltip title="收起目录（悬浮在画布上，不占画布宽度）">
+              <Button size="small" type="text" icon={<MenuFoldOutlined />} onClick={toggleOutline} />
+            </Tooltip>
+          </Space>
+        </div>
+        <div className="cv-outline-search">
+          <Input
+            size="small"
+            allowClear
+            prefix={<SearchOutlined />}
+            placeholder="筛选主题 / 文件…"
+            value={outlineQ}
+            onChange={(e) => setOutlineQ(e.target.value)}
+            onPressEnter={() => {
+              const first = built.nodes.find((n) => matchKeys.has(n.id));
+              if (first) selectAndFocus(first.id);
+            }}
+          />
+        </div>
+        <div className="cv-outline-body">
+          {hasQuery ? (
+            <div className="cv-search-results">
+              <div className="cv-outline-section">匹配 {matchKeys.size} 个节点</div>
+              {built.nodes
+                .filter((n) => matchKeys.has(n.id))
+                .map((n) => (
+                  <button
+                    key={n.id}
+                    type="button"
+                    className={cn('cv-out-item', selectedKey === n.id && 'is-active')}
+                    style={{ paddingLeft: 10 }}
+                    onClick={() => selectAndFocus(n.id)}
+                  >
+                    <span className="cv-out-dot" style={{ background: n.data.color }} />
+                    <span className="cv-out-name">{n.data.label}</span>
+                    <span className="cv-out-count">{KIND_LABEL[n.data.kind]}</span>
+                  </button>
+                ))}
+              {matchKeys.size === 0 && <div className="cv-outline-empty">没有匹配的主题或文件</div>}
+            </div>
+          ) : (
+            <>
+          {data.inheritedTopics.length > 0 && (
+            <div className="cv-outline-section">继承自主项目的公共资料</div>
+          )}
+          {data.inheritedTopics
+            .filter((t) => !t.parent_id || !data.inheritedTopics.some((x) => x.id === t.parent_id))
+            .map((t) => {
+              const key = `shared:topic:${t.id}`;
+              const nodeColor = built.nodes.find((n) => n.id === key)?.data.color ?? '#64748b';
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={cn('cv-out-item', selectedKey === key && 'is-active')}
+                  style={{ paddingLeft: 10 }}
+                  onClick={() => selectAndFocus(key)}
+                >
+                  <span className="cv-out-dot" style={{ background: nodeColor }} />
+                  <span className="cv-out-name">{t.name}</span>
+                  <span className="cv-out-shared">公共</span>
+                </button>
+              );
+            })}
+          {data.inheritedTopics.length > 0 && <div className="cv-outline-divider" />}
+          <div className="cv-outline-section">本项目主题</div>
+          {renderOutline(null, 0, data.topics)}
+          {data.topics.length === 0 && (
+            <div className="cv-outline-empty">还没有主题，点右上角 + 新建一个</div>
+          )}
+          {hasInbox && (
+            <button
+              type="button"
+              className={cn('cv-out-item', selectedKey === 'inbox' && 'is-active')}
+              style={{ paddingLeft: 10 }}
+              onClick={() => selectAndFocus('inbox')}
+            >
+              <span className="cv-out-dot" style={{ background: data.meta.colors['inbox'] ?? '#f59e0b' }} />
+              <span className="cv-out-name">收集箱</span>
+              <span className="cv-out-count">
+                {data.refs.filter((r) => !r.topic_id || !data.topics.some((t) => t.id === r.topic_id)).length +
+                  data.links.filter((l) => !l.topic_id || !data.topics.some((t) => t.id === l.topic_id)).length}
+              </span>
+            </button>
+          )}
+            </>
+          )}
+        </div>
+        <div className="cv-outline-foot">
+          <Button block icon={<FileAddOutlined />} onClick={() => void addFilesTo(selectedTopicId, 'files')}>
+            {selectedTopicId ? '添加文件到选中主题' : '添加文件到收集箱'}
+          </Button>
+        </div>
+      </aside>
+        )}
+
+        {/* 右侧节点详情：悬浮在画布之上，可关闭 */}
+        {sel && propsOpen ? (
+      <aside className="cv-props">
+        <div className="cv-props-bar">
+          <span>节点详情</span>
+          <Tooltip title="收起详情">
+            <Button size="small" type="text" icon={<CloseOutlined />} onClick={() => setPropsOpen(false)} />
+          </Tooltip>
+        </div>
+        <div className="cv-props-body">
             <div className="cv-props-head">
               <Tag color={sel.kind === 'file' || sel.kind === 'sharedFile' ? 'default' : 'blue'}>
                 {KIND_LABEL[sel.kind]}
@@ -2530,8 +2566,19 @@ export default function CanvasView({
               </>
             )}
           </div>
-        )}
+
       </aside>
+        ) : sel ? (
+          <Tooltip title="展开节点详情">
+            <button type="button" className="cv-float-toggle cv-float-right" onClick={() => setPropsOpen(true)}>
+              详情
+            </button>
+          </Tooltip>
+        ) : null}
+      </div>
+      </div>
+
+
 
       {/* 添加网址引用弹窗 */}
       <Modal

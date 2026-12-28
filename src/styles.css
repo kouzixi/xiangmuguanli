@@ -1496,21 +1496,69 @@ a {
 
 .cv-shell {
   height: 100%;
-  display: flex;
-  gap: 10px;
   min-height: 0;
 }
 
+/* 左侧目录 & 右侧详情都改为悬浮在画布之上，画布占满全部宽度 */
 .cv-outline {
-  width: 216px;
-  flex: none;
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  bottom: 12px;
+  width: 236px;
+  z-index: 5;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
   display: flex;
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+
+.cv-float-toggle {
+  position: absolute;
+  top: 12px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cv-float-toggle:hover {
+  border-color: var(--primary, #2563eb);
+  color: var(--primary, #2563eb);
+}
+
+.cv-float-left {
+  left: 12px;
+}
+
+.cv-float-right {
+  right: 12px;
+}
+
+.cv-props-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 8px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  flex: none;
 }
 
 .cv-outline-head {
@@ -1619,12 +1667,19 @@ a {
 }
 
 .cv-canvas {
-  flex: 1;
+  height: 100%;
   min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  position: relative;
+}
+
+.cv-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
 }
 
 .cv-toolbar {
@@ -1658,9 +1713,8 @@ a {
 }
 
 .cv-flow {
-  flex: 1;
-  min-height: 0;
-  position: relative;
+  position: absolute;
+  inset: 0;
   background: radial-gradient(circle at 20% 10%, var(--canvas-1) 0, var(--canvas-1) 45%, var(--canvas-2) 100%);
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -1894,13 +1948,21 @@ a {
 }
 
 .cv-props {
-  width: 302px;
-  flex: none;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  bottom: 12px;
+  width: 320px;
+  max-width: calc(100% - 24px);
+  z-index: 5;
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 
 .cv-props-empty {
@@ -1920,6 +1982,9 @@ a {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
 }
 
 .cv-props-head {
